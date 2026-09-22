@@ -5,6 +5,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/AdguardTeam/dnsproxy/dnsproxytest"
 	proxytest "github.com/AdguardTeam/dnsproxy/internal/dnsproxytest"
@@ -122,5 +123,102 @@ func TestProxy_Resolve_pendingRequests(t *testing.T) {
 	for i, resp := range responses[:len(responses)-1] {
 		assert.Equal(t, errs[i], errs[i+1])
 		assertEqualResponses(t, resp, responses[i+1])
+	}
+}
+
+func TestPendingRequestsDifferentUpstreamResponses(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		releaseFirst := make(chan struct{})
+		firstIP := net.IPv4(192, 0, 2, 2)
+		firstUpstream := &dnsproxytest.Upstream{
+			OnAddress: func() string { return "first" },
+			OnExchange: func(_ context.Context, req *dns.Msg) (*dns.Msg, error) {
+				<-releaseFirst
+
+				resp := proxytest.NewTestResponse(req)
+				resp.Answer[0].(*dns.A).A = firstIP
+
+				return resp, nil
+			},
+		}
+		secondUpstream := &dnsproxytest.Upstream{
+			OnAddress: func() string { return "second" },
+			OnExchange: func(_ context.Context, req *dns.Msg) (*dns.Msg, error) {
+				return proxytest.NewTestResponse(req), nil
+			},
+		}
+		p := newPendingTestProxy(t, firstUpstream)
+		first := newPendingTestContext(firstUpstream)
+		second := newPendingTestContext(secondUpstream)
+
+		firstErr, secondErr := make(chan error, 1), make(chan error, 1)
+		go func() { firstErr <- p.Resolve(t.Context(), first) }()
+		synctest.Wait()
+		assert.Empty(t, firstErr, "first request must still be pending")
+
+		go func() { secondErr <- p.Resolve(t.Context(), second) }()
+		synctest.Wait()
+
+		assert.Len(t, secondErr, 1, "second request must finish while the first is pending")
+		close(releaseFirst)
+
+		require.NoError(t, <-firstErr)
+		require.NoError(t, <-secondErr)
+		require.NotNil(t, first.Res)
+		assert.Equal(t, firstIP.To4(), proxytest.FirstIP(t, first.Res).To4())
+		proxytest.RequireResponse(t, second.Req, second.Res)
+	})
+}
+
+func TestPendingRequestsNestedResolveDoesNotDeadlock(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		inner := newPendingTestContext(&dnsproxytest.Upstream{
+			OnAddress: func() string { return "inner" },
+			OnExchange: func(_ context.Context, req *dns.Msg) (*dns.Msg, error) {
+				return proxytest.NewTestResponse(req), nil
+			},
+		})
+		var p *proxy.Proxy
+		outerUpstream := &dnsproxytest.Upstream{
+			OnAddress: func() string { return "outer" },
+			OnExchange: func(ctx context.Context, req *dns.Msg) (*dns.Msg, error) {
+				if err := p.Resolve(ctx, inner); err != nil {
+					return nil, err
+				}
+
+				return inner.Res.Copy().SetReply(req), nil
+			},
+		}
+		p = newPendingTestProxy(t, outerUpstream)
+		outer := newPendingTestContext(outerUpstream)
+
+		require.NoError(t, p.Resolve(t.Context(), outer))
+		proxytest.RequireResponse(t, outer.Req, outer.Res)
+	})
+}
+
+func newPendingTestProxy(t *testing.T, u upstream.Upstream) *proxy.Proxy {
+	t.Helper()
+
+	p, err := proxy.New(&proxy.Config{
+		Logger:          testLogger,
+		UpstreamConfig:  &proxy.UpstreamConfig{Upstreams: []upstream.Upstream{u}},
+		PendingRequests: &proxy.PendingRequestsConfig{Enabled: true},
+		CacheEnabled:    true,
+		CacheSizeBytes:  proxytest.CacheSize,
+	})
+	require.NoError(t, err)
+
+	return p
+}
+
+func newPendingTestContext(u upstream.Upstream) *proxy.DNSContext {
+	return &proxy.DNSContext{
+		CustomUpstreamConfig: newCustomUpstreamConfig(u, true),
+		Req:                  proxytest.NewTestRequest(),
 	}
 }

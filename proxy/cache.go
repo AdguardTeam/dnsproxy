@@ -214,7 +214,8 @@ func newCache(conf *cacheConfig) (c *cache) {
 
 // get returns cached item for the req if it's found.  expired is true if the
 // item's TTL is expired.  key is the resulting key for req.  It's returned to
-// avoid recalculating it afterwards.
+// avoid recalculating it afterwards.  req must not be nil.  subnet may be nil.
+// If subnet is nil, the cache key will not include any ECS information.
 func (c *cache) get(
 	req *dns.Msg,
 	subnet *net.IPNet,
@@ -229,31 +230,28 @@ func (c *cache) get(
 
 	key = msgToKey(req, subnet, isPrivateClient)
 
-	var ones int
+	var (
+		ones       int
+		normalized net.IP
+		encodable  bool
+	)
 	if subnet != nil && subnet.Mask != nil {
 		ones, _ = subnet.Mask.Size()
+		_, normalized, encodable = normalizeSubnet(subnet)
 	}
 
 	data, ok := c.items.Get(key)
 
-	// In order to reduce allocations we apply mask on bits level.  As the key
-	// k has ecsIP in bytes slice representation, each iteration we can just
-	// clear one bit in the end of it by applying the bitmask.
-	for ones > 0 && !ok {
+	for ones > 1 && !ok && encodable {
 		ones--
 
-		// Set mask identification byte in the key.
-		key[keyPrefixIndex] = byte(ones)
-
-		key[keyAddrIndex+ones/8] &= ^byte(0) << (8 - ones%8)
+		encodeSubnet(key, normalized, ones)
 
 		data, ok = c.items.Get(key)
 	}
 
 	if !ok {
-		key[keyFamilyIndex] = keyFamilyNone
-		clear(key[keyAddrIndex : keyAddrIndex+keyAddrLen])
-		data, ok = c.items.Get(key)
+		data, ok = c.getWithoutECS(key)
 	}
 
 	if !ok {
@@ -265,6 +263,21 @@ func (c *cache) get(
 	}
 
 	return ci, expired, key
+}
+
+// getWithoutECS retrieves a cached item using the given key after clearing any
+// ECS information from it.  It returns the cached data and a boolean indicating
+// if the item was found.  key must not be nil.
+func (c *cache) getWithoutECS(key []byte) (data []byte, ok bool) {
+	prefix := key[keyPrefixIndex]
+
+	clearECS(key)
+
+	if prefix != 0 {
+		data, ok = c.items.Get(key)
+	}
+
+	return data, ok
 }
 
 // canLookUpInCache returns true if these parameters could be used to make a
@@ -282,7 +295,9 @@ func newByteCache(cacheSize datasize.ByteSize) (c bytecache.Interface) {
 }
 
 // set stores response and upstream for req in the cache.  l, req, and m must
-// not be nil.
+// not be nil.  u and subnet may be nil.  If subnet is nil, the cache key will
+// not include any ECS information.  If u is nil, the upstream information will
+// not be stored in the cache.
 func (c *cache) set(
 	ctx context.Context,
 	l *slog.Logger,
@@ -340,15 +355,12 @@ func respectTTLOverrides(ttl, cacheMinTTL, cacheMaxTTL uint32) uint32 {
 
 // msgToKey constructs the cache key from type, class and question's name of m
 // and optionally from the subnet if provided.  m must not be nil.  subnet may
-// be nil.  isPrivateClient must be true if the client is considered private.
+// be nil.
 func msgToKey(m *dns.Msg, subnet *net.IPNet, isPrivateClient bool) (key []byte) {
 	q := m.Question[0]
-	name := q.Name
-	key = make([]byte, keyHeaderLen+len(name))
+	key = make([]byte, keyHeaderLen+len(q.Name))
 
 	opt := m.IsEdns0()
-
-	key[0] = 0
 
 	if opt != nil && opt.Do() {
 		key[0] |= keyFlagDO
@@ -365,7 +377,10 @@ func msgToKey(m *dns.Msg, subnet *net.IPNet, isPrivateClient bool) (key []byte) 
 	binary.BigEndian.PutUint16(key[1+packedMsgLenSz:], q.Qclass)
 
 	// Add subnet information if available.
-	setSubnet(subnet, key)
+	if subnet != nil && subnet.Mask != nil {
+		ones, _ := subnet.Mask.Size()
+		setSubnet(key, subnet, ones)
+	}
 
 	// Put QNAME.
 	copy(key[keyHeaderLen:], strings.ToLower(q.Name))
@@ -374,28 +389,106 @@ func msgToKey(m *dns.Msg, subnet *net.IPNet, isPrivateClient bool) (key []byte) 
 }
 
 // setSubnet encodes the subnet into the family, prefix, and address bytes of
-// key.  key must be at least keyHeaderLen bytes long.
-func setSubnet(subnet *net.IPNet, key []byte) {
-	if subnet == nil || subnet.Mask == nil {
+// key.  key must be at least keyHeaderLen bytes long.  subnet and subnet.Mask
+// must not be nil.
+func setSubnet(key []byte, subnet *net.IPNet, ones int) {
+	bits, normalized, ok := normalizeSubnet(subnet)
+	if !ok {
+		clearECS(key)
+
 		return
 	}
 
-	ones, _ := subnet.Mask.Size()
-	if ones <= 0 {
+	if ones <= 0 || ones > bits {
+		clearECS(key)
+
 		return
 	}
 
-	masked := subnet.IP.Mask(subnet.Mask)
+	encodeSubnet(key, normalized, ones)
+}
 
-	if len(masked) == net.IPv4len {
+// normalizeSubnet normalizes the subnet by ensuring the IP and mask are in a
+// consistent format.  On success, it returns the number of bits in the mask,
+// the normalized IP, and true.  If false, the subnet is not encodable into the
+// cache key.  subnet and subnet.Mask must not be nil.
+func normalizeSubnet(subnet *net.IPNet) (bits int, ip net.IP, ok bool) {
+	_, bits = subnet.Mask.Size()
+
+	if bits != 32 && bits != 128 {
+		return bits, ip, ok
+	}
+
+	masked, ok := normalizeIP(subnet)
+	if !ok {
+		return bits, ip, ok
+	}
+
+	return bits, masked, true
+}
+
+// encodeSubnet encodes the normalized subnet into the cache key.  key must be
+// at least [keyHeaderLen] bytes long.
+func encodeSubnet(key []byte, normalized net.IP, ones int) {
+	clear(key[keyAddrIndex : keyAddrIndex+keyAddrLen])
+	for i := range normalized {
+		bitOffset := i * 8
+		inPrefix := ones - bitOffset
+		inPrefix = min(inPrefix, 8)
+		inPrefix = max(inPrefix, 0)
+
+		key[keyAddrIndex+i] = normalized[i] & (0xff << (8 - inPrefix))
+	}
+
+	if len(normalized) == net.IPv4len {
 		key[keyFamilyIndex] = keyFamilyIPv4
 		key[keyPrefixIndex] = uint8(ones)
-		copy(key[keyAddrIndex:], masked)
-	} else if len(masked) == net.IPv6len {
+	} else if len(normalized) == net.IPv6len {
 		key[keyFamilyIndex] = keyFamilyIPv6
 		key[keyPrefixIndex] = uint8(ones)
-		copy(key[keyAddrIndex:], masked)
 	}
+}
+
+// clearECS clears the subnet information from the cache key.  key must be at
+// least [keyHeaderLen] bytes long.
+func clearECS(key []byte) {
+	clear(key[keyAddrIndex : keyAddrIndex+keyAddrLen])
+	key[keyFamilyIndex] = keyFamilyNone
+	key[keyPrefixIndex] = 0
+}
+
+// v4InV6Prefix is the prefix used to identify IPv4-mapped IPv6 addresses.
+var v4InV6Prefix = []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff}
+
+// normalizeIP normalizes the IP address.  It returns the normalized IP and a
+// boolean indicating success.  subnet and subnet.Mask must not be nil.
+func normalizeIP(subnet *net.IPNet) (ip net.IP, ok bool) {
+	ip = subnet.IP
+	mask := subnet.Mask
+
+	if len(mask) == net.IPv6len && len(ip) == net.IPv4len && allFF(mask[:12]) {
+		mask = mask[12:]
+	}
+
+	if len(mask) == net.IPv4len && len(ip) == net.IPv6len && bytes.Equal(ip[:12], v4InV6Prefix) {
+		ip = ip[12:]
+	}
+
+	if len(ip) != len(mask) {
+		return nil, false
+	}
+
+	return ip, true
+}
+
+// allFF checks whether all bytes in the given slice are equal to 0xff.
+func allFF(b []byte) (ok bool) {
+	for _, c := range b {
+		if c != 0xff {
+			return false
+		}
+	}
+	return true
 }
 
 // Cache key layout constants.

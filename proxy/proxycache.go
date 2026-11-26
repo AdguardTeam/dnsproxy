@@ -32,7 +32,6 @@ func (p *Proxy) replyFromCache(ctx context.Context, d *DNSContext) (hit bool) {
 	p.logger.DebugContext(
 		ctx,
 		"replying from cache",
-		"ecs_enabled", p.enableEDNSClientSubnet,
 	)
 
 	if dctxCache.optimistic && expired {

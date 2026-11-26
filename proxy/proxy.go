@@ -360,10 +360,9 @@ type Proxy struct {
 	// If the upstream server doesn't support ECS (there's no subnet number in
 	// response), this response will be cached for all clients.
 	//
-	// If client IP is private (i.e. not public), we don't add EDNS record into
-	// a request.  And so there will be no EDNS record in response either.  We
-	// store these responses in general cache (without subnet) so they will
-	// never be used for clients with public IP addresses.
+	// If client IP is private (i.e. not public), a bit is set in the cache key
+	// to indicate this, so that responses for private clients are not used for
+	// public clients.
 	enableEDNSClientSubnet bool
 
 	// preferIPv6 tells the proxy to prefer IPv6 addresses when bootstrapping

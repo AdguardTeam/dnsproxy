@@ -49,6 +49,9 @@ var (
 
 	// IPv4 is a common IPv4 address for tests.
 	IPv4 = net.IPv4(192, 0, 2, 1)
+
+	// IPv6 is a common IPv6 address for tests.
+	IPv6 = net.ParseIP("2001:db8::1")
 )
 
 // DefaultTrustedProxies is a set of trusted proxies that includes all possible
@@ -160,4 +163,21 @@ func NewRR(tb testing.TB, name string, qtype uint16, ttl uint32, val any) (rr dn
 	}
 
 	return rr
+}
+
+// FirstIP is a helper that returns the first IPv4 address from the DNS
+// response, or nil if there are none.  resp must not be nil.
+func FirstIP(tb testing.TB, resp *dns.Msg) (ip net.IP) {
+	tb.Helper()
+
+	for _, ans := range resp.Answer {
+		a, ok := ans.(*dns.A)
+		if !ok {
+			continue
+		}
+
+		return a.A
+	}
+
+	return nil
 }

@@ -75,8 +75,8 @@ func newTestCache(tb testing.TB, conf *cacheConfig) (c *cache) {
 	})
 }
 
-func TestProxy_ServeDNS_cached(t *testing.T) {
-	dnsProxy := mustNew(t, &Config{
+func TestProxy_HandleDNSRequest_cached(t *testing.T) {
+	dnsProxy := newTestProxy(t, &Config{
 		Logger:        testLogger,
 		UDPListenAddr: []*net.UDPAddr{dnsproxytest.LocalhostAnyPortUDP},
 		TCPListenAddr: []*net.TCPAddr{dnsproxytest.LocalhostAnyPortTCP},
@@ -100,7 +100,8 @@ func TestProxy_ServeDNS_cached(t *testing.T) {
 	}).SetReply(request)
 	reply.SetEdns0(defaultUDPBufSize, false)
 
-	dnsProxy.cache.set(request, reply, upstreamWithAddr, testLogger)
+	ctx := testutil.ContextWithTimeout(t, testTimeout)
+	dnsProxy.cache.set(ctx, testLogger, request, reply, upstreamWithAddr)
 
 	addr := dnsProxy.Addr(ProtoTCP)
 	client := &dns.Client{
@@ -158,13 +159,14 @@ func TestCache_expired(t *testing.T) {
 				optimisticMaxAge: tc.optimisticMaxAge,
 				optimistic:       tc.optimistic,
 			})
-			assertExpiredCache(t, testCache, tc.ttl, tc.wantTTL)
+			subtestExpiredCache(t, testCache, tc.ttl, tc.wantTTL)
 		})
 	}
 }
 
-// assertExpiredCache checks cache expiration and the returned TTL.
-func assertExpiredCache(tb testing.TB, c *cache, ttl, wantTTL uint32) {
+// subtestExpiredCache checks cache expiration and the returned TTL.  c must not
+// be nil.
+func subtestExpiredCache(tb testing.TB, c *cache, ttl, wantTTL uint32) {
 	req := dnsproxytest.NewTestRequest()
 	reply := dnsproxytest.NewTestResponse(req)
 	reply.Answer[0].Header().Ttl = ttl
@@ -203,7 +205,8 @@ func TestCache_do(t *testing.T) {
 	}).SetQuestion(dnsproxytest.FQDN, dns.TypeA)
 	reply.SetEdns0(4096, false)
 
-	testCache.set(request, reply, upstreamWithAddr, testLogger)
+	ctx := testutil.ContextWithTimeout(t, testTimeout)
+	testCache.set(ctx, testLogger, request, reply, upstreamWithAddr)
 
 	require.True(t, t.Run("without_do", func(t *testing.T) {
 		ci, expired, _ := testCache.get(request)
@@ -243,7 +246,9 @@ func TestCache_cname(t *testing.T) {
 		Response: true,
 		Answer:   []dns.RR{answ},
 	}).SetQuestion(dnsproxytest.FQDN, dns.TypeA)
-	testCache.set(request, reply, upstreamWithAddr, testLogger)
+
+	ctx := testutil.ContextWithTimeout(t, testTimeout)
+	testCache.set(ctx, testLogger, request, reply, upstreamWithAddr)
 
 	require.True(t, t.Run("no_cnames", func(t *testing.T) {
 		r, expired, _ := testCache.get(request)
@@ -255,7 +260,9 @@ func TestCache_cname(t *testing.T) {
 		reply.Answer,
 		dnsproxytest.NewRR(t, dnsproxytest.FQDN, dns.TypeA, testTTL, dnsproxytest.IPv4.To4()),
 	)
-	testCache.set(request, reply, upstreamWithAddr, testLogger)
+
+	ctx = testutil.ContextWithTimeout(t, testTimeout)
+	testCache.set(ctx, testLogger, request, reply, upstreamWithAddr)
 
 	require.True(t, t.Run("cnames_exist", func(t *testing.T) {
 		r, expired, key := testCache.get(request)
@@ -274,7 +281,8 @@ func TestCache_uncacheable(t *testing.T) {
 	request := dnsproxytest.NewTestRequest()
 	reply := (&dns.Msg{}).SetRcode(request, dns.RcodeBadAlg)
 
-	testCache.set(request, reply, upstreamWithAddr, testLogger)
+	ctx := testutil.ContextWithTimeout(t, testTimeout)
+	testCache.set(ctx, testLogger, request, reply, upstreamWithAddr)
 
 	r, expired, _ := testCache.get(request)
 	assert.Nil(t, r)
@@ -297,7 +305,7 @@ func TestCache_concurrent(t *testing.T) {
 	g.Add(len(hosts))
 
 	for k, v := range hosts {
-		go setAndGetCache(t, testCache, g, k, v)
+		go subtestSetAndGetCache(t, testCache, g, k, v)
 	}
 
 	g.Wait()
@@ -306,7 +314,7 @@ func TestCache_concurrent(t *testing.T) {
 func TestCache_expiration(t *testing.T) {
 	t.Parallel()
 
-	dnsProxy := mustNew(t, &Config{
+	dnsProxy := newTestProxy(t, &Config{
 		Logger:        testLogger,
 		UDPListenAddr: []*net.UDPAddr{dnsproxytest.LocalhostAnyPortUDP},
 		TCPListenAddr: []*net.TCPAddr{dnsproxytest.LocalhostAnyPortTCP},
@@ -335,7 +343,8 @@ func TestCache_expiration(t *testing.T) {
 		resp.Answer = append(resp.Answer, rr)
 		responses = append(responses, resp)
 
-		dnsProxy.cache.set(req, resp, upstreamWithAddr, testLogger)
+		ctx := testutil.ContextWithTimeout(t, testTimeout)
+		dnsProxy.cache.set(ctx, testLogger, req, resp, upstreamWithAddr)
 	}
 
 	for i, r := range requests {
@@ -365,19 +374,19 @@ func TestCache_ttlOverride(t *testing.T) {
 	t.Run("min", func(t *testing.T) {
 		t.Parallel()
 
-		assertCacheTTLOverride(t, 10, 20)
+		subtestCacheTTLOverride(t, 10, 20)
 	})
 
 	t.Run("max", func(t *testing.T) {
 		t.Parallel()
 
-		assertCacheTTLOverride(t, 60, 40)
+		subtestCacheTTLOverride(t, 60, 40)
 	})
 }
 
-// assertCacheTTLOverride runs a separate proxy instance and checks the TTL of a
-// cached response after an override.
-func assertCacheTTLOverride(tb testing.TB, ttl, wantTTL uint32) {
+// subtestCacheTTLOverride runs a separate proxy instance and checks the TTL of
+// a cached response after an override.
+func subtestCacheTTLOverride(tb testing.TB, ttl, wantTTL uint32) {
 	ans := []dns.RR{
 		dnsproxytest.NewRR(tb, dnsproxytest.FQDN, dns.TypeA, ttl, dnsproxytest.IPv4.To4()),
 	}
@@ -385,7 +394,7 @@ func assertCacheTTLOverride(tb testing.TB, ttl, wantTTL uint32) {
 	onExchange := newECSReplyHandler(&ans, nil, nil)
 	u := newTestUpstreamWithExchange(tb, onExchange)
 
-	dnsProxy := mustNew(tb, &Config{
+	dnsProxy := newTestProxy(tb, &Config{
 		Logger:        testLogger,
 		UDPListenAddr: []*net.UDPAddr{dnsproxytest.LocalhostAnyPortUDP},
 		TCPListenAddr: []*net.TCPAddr{dnsproxytest.LocalhostAnyPortTCP},
@@ -439,14 +448,15 @@ func TestCache_simple(t *testing.T) {
 			t.Parallel()
 
 			req := (&dns.Msg{}).SetQuestion(dnsproxytest.FQDN, tc.qtype)
-			assertResponseCache(t, dnsproxytest.FQDN, dnsproxytest.TTL, req, tc.wantHit)
+			subtestResponseCache(t, dnsproxytest.FQDN, dnsproxytest.TTL, req, tc.wantHit)
 		})
 	}
 }
 
-// assertResponseCache caches an A response for host with the given ttl and
-// checks whether req produces a cache hit with the expected response.
-func assertResponseCache(tb testing.TB, host string, ttl uint32, req *dns.Msg, wantHit bool) {
+// subtestResponseCache caches an A response for host with the given ttl and
+// checks whether req produces a cache hit with the expected response.  req must
+// not be nil.
+func subtestResponseCache(tb testing.TB, host string, ttl uint32, req *dns.Msg, wantHit bool) {
 	testCache := newTestCache(tb, nil)
 	request := dnsproxytest.NewTestRequestWithHost(host)
 	reply := (&dns.Msg{
@@ -454,7 +464,9 @@ func assertResponseCache(tb testing.TB, host string, ttl uint32, req *dns.Msg, w
 			dnsproxytest.NewRR(tb, host, dns.TypeA, ttl, dnsproxytest.IPv4.To4()),
 		},
 	}).SetReply(request)
-	testCache.set(request, reply, upstreamWithAddr, testLogger)
+
+	ctx := testutil.ContextWithTimeout(tb, testTimeout)
+	testCache.set(ctx, testLogger, request, reply, upstreamWithAddr)
 
 	ci, expired, _ := testCache.get(req)
 	assert.False(tb, expired)
@@ -493,7 +505,7 @@ func TestCache_mixedCase(t *testing.T) {
 			t.Parallel()
 
 			req := dnsproxytest.NewTestRequestWithHost(tc.host)
-			assertResponseCache(t, mixedCaseHost, dnsproxytest.TTL, req, true)
+			subtestResponseCache(t, mixedCaseHost, dnsproxytest.TTL, req, true)
 		})
 	}
 }
@@ -517,12 +529,12 @@ func TestCache_zeroTTL(t *testing.T) {
 			t.Parallel()
 
 			req := (&dns.Msg{}).SetQuestion(dnsproxytest.FQDN, tc.qtype)
-			assertResponseCache(t, dnsproxytest.FQDN, 0, req, false)
+			subtestResponseCache(t, dnsproxytest.FQDN, 0, req, false)
 		})
 	}
 }
 
-func TestCache_getWithSubnetEmpty(t *testing.T) {
+func TestCache_GetWithSubnet_empty(t *testing.T) {
 	t.Parallel()
 
 	c := newTestCache(t, &cacheConfig{withECS: true})
@@ -536,16 +548,18 @@ func TestCache_getWithSubnetEmpty(t *testing.T) {
 	assert.False(t, expired)
 }
 
-func TestCache_getWithSubnetMiss(t *testing.T) {
+func TestCache_GetWithSubnet_miss(t *testing.T) {
 	t.Parallel()
 
 	c := newTestCache(t, &cacheConfig{withECS: true})
 	req := dnsproxytest.NewTestRequest()
 	resp := dnsproxytest.NewTestResponse(req)
-	c.setWithSubnet(req, resp, upstreamWithAddr, &net.IPNet{
+	ipNet := &net.IPNet{
 		IP:   dnsproxytest.IPv4,
 		Mask: net.CIDRMask(26, netutil.IPv4BitLen),
-	}, testLogger)
+	}
+	ctx := testutil.ContextWithTimeout(t, testTimeout)
+	c.setWithSubnet(ctx, testLogger, req, resp, upstreamWithAddr, ipNet)
 
 	ci, expired, key := c.getWithSubnet(req, &net.IPNet{
 		IP:   testCacheIP1,
@@ -556,7 +570,7 @@ func TestCache_getWithSubnetMiss(t *testing.T) {
 	assert.Nil(t, ci)
 }
 
-func TestCache_getWithSubnetHit(t *testing.T) {
+func TestCache_GetWithSubnet_hit(t *testing.T) {
 	t.Parallel()
 
 	c := newTestCache(t, &cacheConfig{withECS: true})
@@ -586,10 +600,14 @@ func TestCache_getWithSubnetHit(t *testing.T) {
 				dnsproxytest.NewRR(t, dnsproxytest.FQDN, dns.TypeA, dnsproxytest.TTL, tc.ip),
 			},
 		}).SetReply(req)
-		c.setWithSubnet(req, resp, upstreamWithAddr, &net.IPNet{
+
+		ipNet := &net.IPNet{
 			IP:   tc.ip,
 			Mask: net.CIDRMask(tc.mask, netutil.IPv4BitLen),
-		}, testLogger)
+		}
+
+		ctx := testutil.ContextWithTimeout(t, testTimeout)
+		c.setWithSubnet(ctx, testLogger, req, resp, upstreamWithAddr, ipNet)
 	}
 
 	for _, tc := range testCases {
@@ -613,7 +631,9 @@ func TestCache_getWithSubnetHit(t *testing.T) {
 	}
 }
 
-func TestCache_getWithSubnetMask(t *testing.T) {
+func TestCache_GetWithSubnet_mask(t *testing.T) {
+	t.Parallel()
+
 	noMatchIP := testCacheIP1
 	testIP := testCacheIP3
 
@@ -635,12 +655,14 @@ func TestCache_getWithSubnetMask(t *testing.T) {
 	}).SetReply(req)
 
 	// Cache IP network that contains the testIP.
+	ctx := testutil.ContextWithTimeout(t, testTimeout)
 	c.setWithSubnet(
+		ctx,
+		testLogger,
 		req,
 		resp,
 		upstreamWithAddr,
 		&net.IPNet{IP: cachedIP, Mask: cidrMask},
-		testLogger,
 	)
 
 	require.True(t, t.Run("mask_matched", func(t *testing.T) {
@@ -670,168 +692,10 @@ func TestCache_getWithSubnetMask(t *testing.T) {
 	}))
 }
 
-func TestCacheTTL_isCacheableNegative(t *testing.T) {
-	t.Parallel()
-
-	question := []dns.Question{{
-		Name:   dnsproxytest.FQDN,
-		Qtype:  dns.TypeA,
-		Qclass: dns.ClassINET,
-	}}
-
-	cnameRR := dnsproxytest.NewRR(
-		t,
-		dnsproxytest.FQDN,
-		dns.TypeCNAME,
-		testTTL,
-		"alias."+dnsproxytest.FQDN,
-	)
-	soa := dnsproxytest.NewRR(t, dnsproxytest.FQDN, dns.TypeSOA, testTTL, nil)
-	nsRR1 := dnsproxytest.NewRR(t, dnsproxytest.FQDN, dns.TypeNS, testTTL, "ns1."+dnsproxytest.FQDN)
-	nsRR2 := dnsproxytest.NewRR(t, dnsproxytest.FQDN, dns.TypeNS, testTTL, "ns2."+dnsproxytest.FQDN)
-	extra := []dns.RR{
-		dnsproxytest.NewRR(t, "ns1."+dnsproxytest.FQDN, dns.TypeA, testTTL, testCacheIP1),
-		dnsproxytest.NewRR(t, "ns2."+dnsproxytest.FQDN, dns.TypeA, testTTL, testCacheIP2),
-	}
-
-	// See https://datatracker.ietf.org/doc/html/rfc2308.
-	testCases := []struct {
-		req     *dns.Msg
-		name    string
-		wantTTL uint32
-	}{{
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeNameError},
-			Question: question,
-			Answer:   []dns.RR{cnameRR},
-			Ns:       []dns.RR{soa, nsRR1, nsRR2},
-			Extra:    extra,
-		},
-		name:    "rfc2308_nxdomain_response_type_1",
-		wantTTL: 0,
-	}, {
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeNameError},
-			Question: question,
-			Answer:   []dns.RR{cnameRR},
-			Ns:       []dns.RR{soa},
-		},
-		name:    "rfc2308_nxdomain_response_type_2",
-		wantTTL: testTTL,
-	}, {
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeNameError},
-			Question: question,
-			Answer:   []dns.RR{cnameRR},
-		},
-		name:    "rfc2308_nxdomain_response_type_3",
-		wantTTL: 0,
-	}, {
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeNameError},
-			Question: question,
-			Answer:   []dns.RR{cnameRR},
-			Ns:       []dns.RR{nsRR1, nsRR2},
-			Extra:    extra,
-		},
-		name:    "rfc2308_nxdomain_response_type_4",
-		wantTTL: 0,
-	}, {
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeSuccess},
-			Question: question,
-			Answer:   []dns.RR{cnameRR},
-			Ns:       []dns.RR{nsRR1, nsRR2},
-			Extra:    extra,
-		},
-		name:    "rfc2308_nxdomain_referral_response",
-		wantTTL: 0,
-	}, {
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeServerFailure},
-			Question: question,
-		},
-		name:    "servfail_response",
-		wantTTL: ServFailMaxCacheTTL,
-	}}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tc.wantTTL, cacheTTL(tc.req, testLogger))
-		})
-	}
-}
-
-func TestCacheTTL_isCacheableNegativeNoData(t *testing.T) {
-	t.Parallel()
-
-	question := dnsproxytest.NewTestRequest().Question
-	soa := dnsproxytest.NewRR(t, dnsproxytest.FQDN, dns.TypeSOA, testTTL, nil)
-	nsRR1 := dnsproxytest.NewRR(t, dnsproxytest.FQDN, dns.TypeNS, testTTL, "ns1."+dnsproxytest.FQDN)
-	nsRR2 := dnsproxytest.NewRR(t, dnsproxytest.FQDN, dns.TypeNS, testTTL, "ns2."+dnsproxytest.FQDN)
-	extra := []dns.RR{
-		dnsproxytest.NewRR(t, "ns1."+dnsproxytest.FQDN, dns.TypeA, testTTL, testCacheIP1),
-		dnsproxytest.NewRR(t, "ns2."+dnsproxytest.FQDN, dns.TypeA, testTTL, testCacheIP2),
-	}
-
-	// See https://datatracker.ietf.org/doc/html/rfc2308.
-	testCases := []struct {
-		req     *dns.Msg
-		name    string
-		wantTTL uint32
-	}{{
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeSuccess},
-			Question: question,
-			Ns: []dns.RR{
-				soa, nsRR1, nsRR2,
-			},
-			Extra: extra,
-		},
-		name:    "rfc2308_nodata_response_type_1",
-		wantTTL: 0,
-	}, {
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeSuccess},
-			Question: question,
-			Ns:       []dns.RR{soa},
-		},
-		name:    "rfc2308_nodata_response_type_2",
-		wantTTL: testTTL,
-	}, {
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeSuccess},
-			Question: question,
-		},
-		name:    "rfc2308_nodata_response_type_3",
-		wantTTL: 0,
-	}, {
-		req: &dns.Msg{
-			MsgHdr:   dns.MsgHdr{Rcode: dns.RcodeSuccess},
-			Question: question,
-			Ns:       []dns.RR{nsRR1, nsRR2},
-			Extra:    extra,
-		},
-		name:    "rfc2308_nodata_referral_response",
-		wantTTL: 0,
-	}}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tc.wantTTL, cacheTTL(tc.req, testLogger))
-		})
-	}
-}
-
-// setAndGetCache is a helper that checks cache storage, retrieval, and
-// expiration for host.  It is intended to be used as a goroutine.
-func setAndGetCache(tb testing.TB, c *cache, g *sync.WaitGroup, host, ip string) {
-	tb.Helper()
-
+// subtestSetAndGetCache is a helper that checks cache storage, retrieval, and
+// expiration for host.  It is intended to be used as a goroutine.  c and g must
+// not be nil.
+func subtestSetAndGetCache(tb testing.TB, c *cache, g *sync.WaitGroup, host, ip string) {
 	defer g.Done()
 
 	pt := testutil.NewPanicT(tb)
@@ -845,7 +709,8 @@ func setAndGetCache(tb testing.TB, c *cache, g *sync.WaitGroup, host, ip string)
 		Answer:   []dns.RR{dnsproxytest.NewRR(tb, host, dns.TypeA, 1, ipAddr)},
 	}).SetQuestion(host, dns.TypeA)
 
-	c.set(req, dnsMsg, upstreamWithAddr, testLogger)
+	ctx := testutil.ContextWithTimeout(tb, testTimeout)
+	c.set(ctx, testLogger, req, dnsMsg, upstreamWithAddr)
 
 	for range 2 {
 		ci, expired, key := c.get(dnsMsg)

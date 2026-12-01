@@ -18,7 +18,7 @@ type cachingResolver interface {
 	replyFromUpstream(ctx context.Context, dctx *DNSContext) (ok bool, err error)
 
 	// cacheResp caches the response from dctx.
-	cacheResp(dctx *DNSContext)
+	cacheResp(ctx context.Context, dctx *DNSContext)
 
 	// reportRefresh reports that dctx has been resolved in the background, so
 	// that the exchanges it performed can be accounted for.
@@ -76,6 +76,6 @@ func (s *optimisticResolver) resolveOnce(
 	s.cr.reportRefresh(dctx)
 
 	if ok {
-		s.cr.cacheResp(dctx)
+		s.cr.cacheResp(ctx, dctx)
 	}
 }

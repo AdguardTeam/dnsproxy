@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/netip"
@@ -24,6 +25,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Common FQDNs and upstream URLs for upstream selection tests.
+const (
+	testFQDNUnqualified = "unqualified."
+	testFQDNUnspecified = "unspecified.domain."
+	testFQDNTopLevel    = "example."
+	testFQDNSub         = "sub." + proxytest.FQDN
+	testFQDNGeneral     = "general." + proxytest.FQDN
+	testFQDNSubAnother  = "another." + proxytest.FQDN
+
+	testUpstreamURLGeneral     = "tcp://general.upstream:53"
+	testUpstreamURLUnqualified = "tcp://unqualified.upstream:53"
+	testUpstreamURLTLD         = "tcp://tld.upstream:53"
+	testUpstreamURLDomain      = "tcp://domain.upstream:53"
+	testUpstreamURLWildcard    = "tcp://wildcard.upstream:53"
+	testUpstreamURLSubdomain   = "tcp://subdomain.upstream:53"
+)
+
 const (
 	// defaultTimeout is a default timeout for tests.
 	defaultTimeout = 10 * time.Second
@@ -41,6 +59,31 @@ var (
 )
 
 // TODO(f.setrakov): DRY upstream helpers with their internal versions.
+
+// newTestProxy is a helper that returns properly initialized proxy for tests.
+// If conf is nil, default config is used.
+//
+// TODO(e.burkov):  Move into the proxytest package.
+//
+// TODO(e.burkov):  Put default values into configuration.
+func newTestProxy(tb testing.TB, conf *proxy.Config) (p *proxy.Proxy) {
+	tb.Helper()
+
+	conf = cmp.Or(conf, &proxy.Config{
+		Logger:        testLogger,
+		UDPListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		TCPListenAddr: []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UpstreamConfig: &proxy.UpstreamConfig{
+			Upstreams: []upstream.Upstream{newTestUpstream(tb)},
+		},
+		TrustedProxies: proxytest.DefaultTrustedProxies,
+	})
+
+	p, err := proxy.New(conf)
+	require.NoError(tb, err)
+
+	return p
+}
 
 // newTestUpstream returns default upstream mock, which responds with single A
 // record with [proxytest.IPv4] value to all requests.  Other upstream
@@ -71,32 +114,9 @@ func newTestUpstreamWithExchange(
 	}
 }
 
-// mustStartDefaultProxy starts a new proxy with default settings and returns
-// it.  It fails the test on error.
-func mustStartDefaultProxy(tb testing.TB) (p *proxy.Proxy) {
-	tb.Helper()
-
-	p, err := proxy.New(&proxy.Config{
-		Logger:        testLogger,
-		UDPListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		TCPListenAddr: []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		UpstreamConfig: &proxy.UpstreamConfig{
-			Upstreams: []upstream.Upstream{newTestUpstream(tb)},
-		},
-		TrustedProxies: proxytest.DefaultTrustedProxies,
-	})
-	require.NoError(tb, err)
-
-	servicetest.RequireRun(tb, p, proxytest.Timeout)
-
-	return p
-}
-
-// sendTestMessages sends [proxytest.MessageCount] DNS requests to the specified
-// connection and checks the responses.
-func sendTestMessages(tb testing.TB, conn *dns.Conn) {
-	tb.Helper()
-
+// subtestSendTestMessages sends [proxytest.MessageCount] DNS requests to the
+// specified connection and checks the responses.  conn must not be nil.
+func subtestSendTestMessages(tb testing.TB, conn *dns.Conn) {
 	for i := range proxytest.MessageCount {
 		req := proxytest.NewTestRequest()
 		err := conn.WriteMsg(req)
@@ -110,19 +130,11 @@ func sendTestMessages(tb testing.TB, conn *dns.Conn) {
 }
 
 func TestProxy_Resolve_badResponse(t *testing.T) {
-	dnsProxy := mustStartDefaultProxy(t)
+	p := newTestProxy(t, nil)
+	servicetest.RequireRun(t, p, testTimeout)
 
 	onExchange := func(_ context.Context, m *dns.Msg) (resp *dns.Msg, err error) {
-		resp = (&dns.Msg{}).SetReply(m)
-		resp.Answer = append(resp.Answer, &dns.A{
-			Hdr: dns.RR_Header{
-				Name:   m.Question[0].Name,
-				Class:  dns.ClassINET,
-				Rrtype: dns.TypeA,
-			},
-			A: net.IP{1, 2, 3, 4},
-		})
-		// Make the response invalid.
+		resp = proxytest.NewTestResponse(m)
 		resp.Question = []dns.Question{}
 
 		return resp, nil
@@ -147,7 +159,7 @@ func TestProxy_Resolve_badResponse(t *testing.T) {
 
 	var err error
 	require.NotPanics(t, func() {
-		err = dnsProxy.Resolve(testutil.ContextWithTimeout(t, defaultTimeout), d)
+		err = p.Resolve(testutil.ContextWithTimeout(t, defaultTimeout), d)
 	})
 	require.NoError(t, err)
 
@@ -198,15 +210,13 @@ func TestProxy_HandleDNSRequest_race(t *testing.T) {
 		Upstreams: []upstream.Upstream{newTestUpstream(t)},
 	}
 
-	dnsProxy, err := proxy.New(&proxy.Config{
+	dnsProxy := newTestProxy(t, &proxy.Config{
 		Logger:         testLogger,
 		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
 		TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
 		UpstreamConfig: upsConf,
 		TrustedProxies: proxytest.DefaultTrustedProxies,
 	})
-	require.NoError(t, err)
-
 	servicetest.RequireRun(t, dnsProxy, proxytest.Timeout)
 
 	addr := dnsProxy.Addr(proxy.ProtoUDP)
@@ -242,9 +252,10 @@ func TestProxy_HandleDNSRequest_race(t *testing.T) {
 }
 
 func TestProxy_HandleDNSRequest_responseInRequest(t *testing.T) {
-	dnsProxy := mustStartDefaultProxy(t)
+	p := newTestProxy(t, nil)
+	servicetest.RequireRun(t, p, testTimeout)
 
-	addr := dnsProxy.Addr(proxy.ProtoTCP)
+	addr := p.Addr(proxy.ProtoTCP)
 	client := &dns.Client{
 		Net:     string(proxy.ProtoTCP),
 		Timeout: proxytest.Timeout,
@@ -327,15 +338,12 @@ func TestProxy_Resolve_cache(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			p, err := proxy.New(&proxy.Config{
+			p := newTestProxy(t, &proxy.Config{
 				Logger:         testLogger,
 				UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
 				UpstreamConfig: upsConf,
 				CacheEnabled:   tc.prxCacheEnabled,
 			})
-			require.NoError(t, err)
-			require.NotNil(t, p)
-
 			servicetest.RequireRun(t, p, proxytest.Timeout)
 
 			res := isCachedWithCustomConfig(t, p, tc.customUpstreamConf, host)
@@ -367,7 +375,7 @@ func TestProxy_Start_closeOnFail(t *testing.T) {
 		OnClose:   func() (_ error) { panic(testutil.UnexpectedCall()) },
 	}
 
-	p, err := proxy.New(&proxy.Config{
+	p := newTestProxy(t, &proxy.Config{
 		Logger: testLogger,
 		// Add a free address.
 		UDPListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
@@ -375,8 +383,6 @@ func TestProxy_Start_closeOnFail(t *testing.T) {
 		TCPListenAddr:  []*net.TCPAddr{tcpAddr},
 		UpstreamConfig: &proxy.UpstreamConfig{Upstreams: []upstream.Upstream{ups}},
 	})
-	require.NoError(t, err)
-
 	require.True(t, t.Run("start_fail", func(t *testing.T) {
 		ctx := testutil.ContextWithTimeout(t, proxytest.Timeout)
 		err = p.Start(ctx)
@@ -422,12 +428,11 @@ func TestProxy_ServeDNS_formatError(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, testNames)
 
-	p, err := proxy.New(&proxy.Config{
+	p := newTestProxy(t, &proxy.Config{
 		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
 		UpstreamConfig: upsConf,
 		Logger:         testLogger,
 	})
-	require.NoError(t, err)
 	require.NotNil(t, p)
 	servicetest.RequireRun(t, p, proxytest.Timeout)
 
@@ -439,14 +444,14 @@ func TestProxy_ServeDNS_formatError(t *testing.T) {
 
 			t.Parallel()
 
-			testJiggleVulnerability(t, filepath.Join(testName), addr)
+			subtestJiggleVulnerability(t, filepath.Join(testName), addr)
 		})
 	}
 }
 
-// testJiggleVulnerability makes sure that proxy correctly responds to malformed
-// DNS packets without crashing.
-func testJiggleVulnerability(tb testing.TB, dataPath string, addr net.Addr) {
+// subtestJiggleVulnerability makes sure that proxy correctly responds to
+// malformed DNS packets without crashing.
+func subtestJiggleVulnerability(tb testing.TB, dataPath string, addr net.Addr) {
 	data, err := os.ReadFile(dataPath)
 	require.NoError(tb, err)
 
@@ -528,15 +533,13 @@ func TestProxy_HandleDNSRequest_exchangeWithReservedDomains(t *testing.T) {
 		SubdomainExclusions: container.NewMapSet[string](),
 		Upstreams:           []upstream.Upstream{newTestUpstream(t)},
 	}
-	dnsProxy, err := proxy.New(&proxy.Config{
+	dnsProxy := newTestProxy(t, &proxy.Config{
 		Logger:         testLogger,
 		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
 		TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
 		UpstreamConfig: upsConf,
 		TrustedProxies: proxytest.DefaultTrustedProxies,
 	})
-	require.NoError(t, err)
-
 	servicetest.RequireRun(t, dnsProxy, proxytest.Timeout)
 
 	addr := dnsProxy.Addr(proxy.ProtoTCP)
@@ -592,7 +595,7 @@ func TestProxy_HandleDNSRequest_oneByOneUpstreamsExchange(t *testing.T) {
 		},
 	)
 
-	dnsProxy, err := proxy.New(&proxy.Config{
+	dnsProxy := newTestProxy(t, &proxy.Config{
 		Logger:        testLogger,
 		UDPListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
 		TCPListenAddr: []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
@@ -604,7 +607,6 @@ func TestProxy_HandleDNSRequest_oneByOneUpstreamsExchange(t *testing.T) {
 			Upstreams: []upstream.Upstream{errUpstream},
 		},
 	})
-	require.NoError(t, err)
 	servicetest.RequireRun(t, dnsProxy, proxytest.Timeout)
 
 	addr := dnsProxy.Addr(proxy.ProtoTCP)
@@ -621,33 +623,40 @@ func TestProxy_HandleDNSRequest_oneByOneUpstreamsExchange(t *testing.T) {
 	proxytest.RequireResponse(t, req, res)
 }
 
-func TestProxy_HandleDNSRequest_fallback(t *testing.T) {
-	t.Parallel()
+// Common hosts for fallback tests.
+const (
+	testHostSuccess         = "specific.example"
+	testHostFail            = "failing.example"
+	testHostFallbackSuccess = "fallback.success.example"
+)
+
+// setupProxyHandleDNSRequestFallback starts a proxy with primary and fallback
+// upstreams and returns a TCP connection and upstream exchange signals.
+func setupProxyHandleDNSRequestFallback(
+	tb testing.TB,
+) (conn *dns.Conn, responseCh, failCh chan uint16) {
+	tb.Helper()
 
 	const (
-		hostSuccess         = "specific.example"
-		hostFail            = "failing.example"
-		hostFallbackSuccess = "fallback.success.example"
-
-		fqdnSuccess         = hostSuccess + "."
-		fqdnFail            = hostFail + "."
-		fqdnFallbackSuccess = hostFallbackSuccess + "."
+		fqdnSuccess         = testHostSuccess + "."
+		fqdnFail            = testHostFail + "."
+		fqdnFallbackSuccess = testHostFallbackSuccess + "."
 	)
 
-	responseCh := make(chan uint16)
-	failCh := make(chan uint16)
+	responseCh = make(chan uint16)
+	failCh = make(chan uint16)
 
-	pt := testutil.NewPanicT(t)
+	pt := testutil.NewPanicT(tb)
 
 	successExchange := func(_ context.Context, req *dns.Msg) (resp *dns.Msg, err error) {
 		testutil.RequireSend(pt, responseCh, req.Id, proxytest.Timeout)
 
 		return proxytest.NewTestResponse(req), nil
 	}
-	successUpstream := newTestUpstreamWithExchange(t, successExchange)
+	successUpstream := newTestUpstreamWithExchange(tb, successExchange)
 
 	failUpstream := newTestUpstreamWithExchange(
-		t,
+		tb,
 		func(_ context.Context, req *dns.Msg) (resp *dns.Msg, err error) {
 			testutil.RequireSend(pt, failCh, req.Id, proxytest.Timeout)
 
@@ -683,7 +692,7 @@ func TestProxy_HandleDNSRequest_fallback(t *testing.T) {
 		Upstreams:           []upstream.Upstream{failUpstream, successUpstream},
 	}
 
-	dnsProxy, err := proxy.New(&proxy.Config{
+	dnsProxy := newTestProxy(tb, &proxy.Config{
 		Logger:         testLogger,
 		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
 		TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
@@ -691,12 +700,19 @@ func TestProxy_HandleDNSRequest_fallback(t *testing.T) {
 		TrustedProxies: proxytest.DefaultTrustedProxies,
 		Fallbacks:      fallbackConf,
 	})
-	require.NoError(t, err)
-	servicetest.RequireRun(t, dnsProxy, proxytest.Timeout)
+	servicetest.RequireRun(tb, dnsProxy, proxytest.Timeout)
 
 	conn, err := dns.Dial("tcp", dnsProxy.Addr(proxy.ProtoTCP).String())
-	require.NoError(t, err)
-	testutil.CleanupAndRequireSuccess(t, conn.Close)
+	require.NoError(tb, err)
+	testutil.CleanupAndRequireSuccess(tb, conn.Close)
+
+	return conn, responseCh, failCh
+}
+
+func TestProxy_HandleDNSRequest_fallback(t *testing.T) {
+	t.Parallel()
+
+	conn, responseCh, failCh := setupProxyHandleDNSRequestFallback(t)
 
 	testCases := []struct {
 		name        string
@@ -709,18 +725,18 @@ func TestProxy_HandleDNSRequest_fallback(t *testing.T) {
 			responseCh,
 		},
 	}, {
-		name: hostSuccess,
+		name: testHostSuccess,
 		wantSignals: []chan uint16{
 			responseCh,
 		},
 	}, {
-		name: hostFail,
+		name: testHostFail,
 		wantSignals: []chan uint16{
 			failCh,
 			failCh,
 		},
 	}, {
-		name: hostFallbackSuccess,
+		name: testHostFallbackSuccess,
 		wantSignals: []chan uint16{
 			failCh,
 			responseCh,
@@ -730,7 +746,7 @@ func TestProxy_HandleDNSRequest_fallback(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			req := proxytest.NewTestRequestWithHost(tc.name)
-			err = conn.WriteMsg(req)
+			err := conn.WriteMsg(req)
 			require.NoError(t, err)
 
 			for _, ch := range tc.wantSignals {
@@ -742,6 +758,261 @@ func TestProxy_HandleDNSRequest_fallback(t *testing.T) {
 
 			_, err = conn.ReadMsg()
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestProxy_Resolve_customUpstreamConfigCache(t *testing.T) {
+	t.Parallel()
+
+	prx := newTestProxy(t, &proxy.Config{
+		Logger:        testLogger,
+		UDPListenAddr: []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+		TCPListenAddr: []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
+		UpstreamConfig: &proxy.UpstreamConfig{
+			Upstreams: []upstream.Upstream{newTestUpstream(t)},
+		},
+		TrustedProxies: proxytest.DefaultTrustedProxies,
+		CacheEnabled:   true,
+		DNSSECEnabled:  true,
+	})
+
+	servicetest.RequireRun(t, prx, proxytest.Timeout)
+
+	var count int
+
+	exchangeFunc := func(_ context.Context, m *dns.Msg) (resp *dns.Msg, err error) {
+		resp = &dns.Msg{}
+		resp.SetReply(m)
+		resp.Answer = append(resp.Answer, &dns.A{
+			Hdr: dns.RR_Header{
+				Name:   m.Question[0].Name,
+				Class:  dns.ClassINET,
+				Rrtype: dns.TypeA,
+				Ttl:    testTTL,
+			},
+			A: proxytest.IPv4,
+		})
+
+		count++
+
+		return resp, nil
+	}
+	u := &dnsproxytest.Upstream{
+		OnExchange: exchangeFunc,
+		OnAddress:  func() (addr string) { return "stub" },
+		OnClose:    func() (_ error) { panic(testutil.UnexpectedCall()) },
+	}
+
+	customUpstreamConfig := proxy.NewCustomUpstreamConfig(
+		&proxy.UpstreamConfig{Upstreams: []upstream.Upstream{u}},
+		true,
+		proxytest.CacheSize,
+		false,
+	)
+
+	d := &proxy.DNSContext{
+		CustomUpstreamConfig: customUpstreamConfig,
+		Req:                  proxytest.NewTestRequest(),
+		Addr:                 netip.MustParseAddrPort(proxytest.IPv4.String() + ":1234"),
+	}
+
+	ctx := testutil.ContextWithTimeout(t, defaultTimeout)
+	err := prx.Resolve(ctx, d)
+	require.NoError(t, err)
+
+	require.Equal(t, 1, count)
+	assert.Equal(t, proxytest.IPv4, proxytest.FirstIP(t, d.Res).To16())
+
+	err = prx.Resolve(ctx, d)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, count)
+	assert.Equal(t, proxytest.IPv4, proxytest.FirstIP(t, d.Res).To16())
+
+	customUpstreamConfig.ClearCache()
+
+	err = prx.Resolve(ctx, d)
+	require.NoError(t, err)
+
+	assert.Equal(t, 2, count)
+	assert.Equal(t, proxytest.IPv4, proxytest.FirstIP(t, d.Res).To16())
+}
+
+func TestProxy_Resolve_selectUpstreamsForDomain(t *testing.T) {
+	t.Parallel()
+
+	prx, selected := setupUpstreamSelection(t)
+
+	testCases := []struct {
+		name string
+		host string
+		want string
+	}{{
+		name: "unspecified",
+		host: testFQDNUnspecified,
+		want: testUpstreamURLGeneral,
+	}, {
+		name: "unqualified",
+		host: testFQDNUnqualified,
+		want: testUpstreamURLUnqualified,
+	}, {
+		name: "root",
+		host: ".",
+		want: testUpstreamURLGeneral,
+	}, {
+		name: "tld",
+		host: testFQDNTopLevel,
+		want: testUpstreamURLTLD,
+	}, {
+		name: "unspecified_subdomain",
+		host: testFQDNUnspecified + testFQDNTopLevel,
+		want: testUpstreamURLGeneral,
+	}, {
+		name: "domain",
+		host: proxytest.FQDN,
+		want: testUpstreamURLDomain,
+	}, {
+		name: "wildcard",
+		host: testFQDNSubAnother,
+		want: testUpstreamURLWildcard,
+	}, {
+		name: "general",
+		host: testFQDNGeneral,
+		want: testUpstreamURLGeneral,
+	}, {
+		name: "subdomain",
+		host: testFQDNSub,
+		want: testUpstreamURLSubdomain,
+	}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			subtestUpstreamSelection(t, prx, selected, dns.TypeA, tc.host, tc.want)
+		})
+	}
+}
+
+// setupUpstreamSelection returns a proxy configured with common mock upstreams.
+// Upstreams send their URLs to the selectedCh.
+func setupUpstreamSelection(tb testing.TB) (prx *proxy.Proxy, selectedCh <-chan string) {
+	tb.Helper()
+
+	selected := make(chan string, 1)
+	upsConf := &proxy.UpstreamConfig{
+		Upstreams: []upstream.Upstream{
+			newSendUpstream(tb, selected, testUpstreamURLGeneral),
+		},
+		DomainReservedUpstreams: map[string][]upstream.Upstream{
+			proxy.UnqualifiedNames: {newSendUpstream(tb, selected, testUpstreamURLUnqualified)},
+			proxytest.FQDN:         {newSendUpstream(tb, selected, testUpstreamURLWildcard)},
+			testFQDNTopLevel:       nil,
+			testFQDNGeneral:        nil,
+			testFQDNSub:            {newSendUpstream(tb, selected, testUpstreamURLSubdomain)},
+		},
+		SpecifiedDomainUpstreams: map[string][]upstream.Upstream{
+			testFQDNTopLevel: {newSendUpstream(tb, selected, testUpstreamURLTLD)},
+			proxytest.FQDN:   {newSendUpstream(tb, selected, testUpstreamURLDomain)},
+		},
+		SubdomainExclusions: container.NewMapSet(testFQDNTopLevel, proxytest.FQDN),
+	}
+
+	prx = newTestProxy(tb, &proxy.Config{
+		Logger:         testLogger,
+		UpstreamConfig: upsConf,
+	})
+
+	return prx, selected
+}
+
+// newSendUpstream is a helper that returns upstream mock which sends given
+// value to the selected.
+func newSendUpstream(tb testing.TB, selected chan<- string, value string) (u upstream.Upstream) {
+	tb.Helper()
+
+	return newTestUpstreamWithExchange(
+		tb,
+		func(_ context.Context, req *dns.Msg) (msg *dns.Msg, err error) {
+			pt := testutil.NewPanicT(tb)
+			testutil.RequireSend(pt, selected, value, proxytest.Timeout)
+
+			return (&dns.Msg{}).SetReply(req), nil
+		},
+	)
+}
+
+// subtestUpstreamSelection is a subtest that resolves DNS query using given
+// proxy and ensures that the expected upstream was selected.
+func subtestUpstreamSelection(
+	tb testing.TB,
+	prx *proxy.Proxy,
+	selected <-chan string,
+	qtype uint16,
+	host string,
+	want string,
+) {
+	req := proxytest.NewTestRequestWithHost(host)
+	req.Question[0].Qtype = qtype
+
+	ctx := testutil.ContextWithTimeout(tb, defaultTimeout)
+	err := prx.Resolve(ctx, &proxy.DNSContext{Req: req})
+	require.NoError(tb, err)
+
+	got, ok := testutil.RequireReceive(tb, selected, proxytest.Timeout)
+	require.True(tb, ok)
+	assert.Equal(tb, want, got)
+}
+
+func TestProxy_Resolve_selectUpstreamsForDS(t *testing.T) {
+	t.Parallel()
+
+	prx, selected := setupUpstreamSelection(t)
+
+	testCases := []struct {
+		name string
+		host string
+		want string
+	}{{
+		name: "unspecified",
+		host: testFQDNUnspecified,
+		want: testUpstreamURLUnqualified,
+	}, {
+		name: "unqualified",
+		host: testFQDNUnqualified,
+		want: testUpstreamURLGeneral,
+	}, {
+		name: "root",
+		host: ".",
+		want: testUpstreamURLGeneral,
+	}, {
+		name: "tld",
+		host: testFQDNTopLevel,
+		want: testUpstreamURLGeneral,
+	}, {
+		name: "unspecified_subdomain",
+		host: testFQDNUnspecified + testFQDNTopLevel,
+		want: testUpstreamURLGeneral,
+	}, {
+		name: "domain",
+		host: proxytest.FQDN,
+		want: testUpstreamURLTLD,
+	}, {
+		name: "wildcard",
+		host: testFQDNSubAnother,
+		want: testUpstreamURLDomain,
+	}, {
+		name: "general",
+		host: "label." + testFQDNGeneral,
+		want: testUpstreamURLGeneral,
+	}, {
+		name: "subdomain",
+		host: "label." + testFQDNSub,
+		want: testUpstreamURLSubdomain,
+	}}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			subtestUpstreamSelection(t, prx, selected, dns.TypeDS, tc.host, tc.want)
 		})
 	}
 }

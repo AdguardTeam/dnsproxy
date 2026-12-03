@@ -111,6 +111,7 @@ func (p *Proxy) udpPacketLoop(ctx context.Context, conn *net.UDPConn, reqSema sy
 				break
 			}
 			go func() {
+				defer slogutil.RecoverAndLog(ctx, p.logger)
 				defer reqSema.Release()
 
 				p.udpHandlePacket(ctx, packet, localIP, remoteAddr, conn)

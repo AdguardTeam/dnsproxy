@@ -95,8 +95,6 @@ func (mw *Default) resolveFromHosts(
 	ctx context.Context,
 	req *dns.Msg,
 ) (resp *dns.Msg) {
-	defer slogutil.RecoverAndLog(ctx, mw.logger)
-
 	var addrs []netip.Addr
 	var ptrs []string
 

@@ -82,6 +82,8 @@ func (p *Proxy) serveListeners(ctx context.Context) {
 // handleDNSRequest processes the context.  The only error it returns is the one
 // from the [Handler].  d must not be nil.
 func (p *Proxy) handleDNSRequest(ctx context.Context, d *DNSContext) (err error) {
+	defer slogutil.RecoverAndLog(ctx, p.logger)
+
 	p.logDNSMessage(ctx, d.Req)
 
 	if d.Req.Response {

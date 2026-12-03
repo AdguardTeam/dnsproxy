@@ -133,6 +133,15 @@ type Proxy struct {
 	// See https://github.com/AdguardTeam/AdGuardHome/issues/4825.
 	upstreamSlots chan struct{}
 
+	// upstreamWaiters bounds requests that gave up their admission hold to wait
+	// for an upstream slot.  Without it, the listener keeps admitting packets
+	// while those requests wait, so the number of goroutines is no longer
+	// bounded by [Proxy.maxGoroutines].  A request that finds it full gets
+	// SERVFAIL right away.  It is nil when upstreamSlots is nil.
+	//
+	// See https://github.com/AdguardTeam/AdGuardHome/issues/2242.
+	upstreamWaiters chan struct{}
+
 	// reqCtx is a constructor for the request contexts.  It is never nil.
 	reqCtx contextutil.Constructor
 
@@ -485,6 +494,10 @@ func New(c *Config) (p *Proxy, err error) {
 			// Leave one admission slot free of upstream waits.  See
 			// [Proxy.upstreamSlots].
 			p.upstreamSlots = make(chan struct{}, p.maxGoroutines-1)
+			p.upstreamWaiters = make(
+				chan struct{},
+				int(p.maxGoroutines)*upstreamWaitersPerGoroutine,
+			)
 		}
 	} else {
 		p.requestsSema = syncutil.EmptySemaphore{}
@@ -1128,10 +1141,27 @@ func (p *Proxy) acquireUpstream(ctx context.Context) (release func(), err error)
 		return release, nil
 	}
 
+	select {
+	case p.upstreamWaiters <- struct{}{}:
+		defer func() { <-p.upstreamWaiters }()
+	default:
+		// Too many requests are already waiting.  Fail now, while still
+		// holding the admission slot, so that the number of goroutines stays
+		// bounded.
+		return nil, errUpstreamBusy
+	}
+
 	admissionFrom(ctx).free()
 
 	return p.waitUpstreamSlot(ctx)
 }
+
+// upstreamWaitersPerGoroutine is how many requests may wait for an upstream
+// slot per [Proxy.maxGoroutines].  A waiting request costs one goroutine and no
+// socket, so with the default of 300 the total stays at about 1,500 goroutines,
+// while a healthy burst of several times max_goroutines still queues instead of
+// failing.
+const upstreamWaitersPerGoroutine = 4
 
 // tryUpstreamSlot takes an upstream slot without waiting.
 func (p *Proxy) tryUpstreamSlot() (release func(), ok bool) {

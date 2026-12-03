@@ -339,3 +339,96 @@ func requireAnswerIP(tb testing.TB, resp *dns.Msg, want net.IP) {
 	ans := testutil.RequireTypeAssert[*dns.A](tb, resp.Answer[0])
 	assert.True(tb, ans.A.Equal(want))
 }
+
+func TestProxy_ServeDNS_upstreamWaitersBounded(t *testing.T) {
+	t.Parallel()
+
+	const (
+		maxRoutines = 2
+
+		// upstreamSlots is maxRoutines-1, and waiters are capped at
+		// 4*maxRoutines, so this many requests can be in flight at once.
+		capacity = (maxRoutines - 1) + 4*maxRoutines
+
+		total = capacity + 20
+	)
+
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
+
+	var inUpstream atomic.Int32
+	u := &dnsproxytest.Upstream{
+		OnAddress: func() (addr string) { return "blackhole.invalid." },
+		OnClose:   func() (err error) { return nil },
+		OnExchange: func(_ context.Context, _ *dns.Msg) (resp *dns.Msg, err error) {
+			inUpstream.Add(1)
+			<-block
+
+			return nil, net.ErrClosed
+		},
+	}
+	handler := proxy.HandlerFunc(func(
+		ctx context.Context,
+		prx *proxy.Proxy,
+		dctx *proxy.DNSContext,
+	) (err error) {
+		if dctx.Req.Question[0].Name == saturatedLocalName {
+			dctx.Res = localRewrite(dctx.Req)
+
+			return nil
+		}
+
+		return prx.Resolve(ctx, dctx)
+	})
+	p, err := proxy.New(&proxy.Config{
+		Logger:        testLogger,
+		UDPListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		TCPListenAddr: []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UpstreamConfig: &proxy.UpstreamConfig{
+			Upstreams: []upstream.Upstream{u},
+		},
+		TrustedProxies: proxytest.DefaultTrustedProxies,
+		RequestHandler: handler,
+		MaxGoroutines:  maxRoutines,
+	})
+	require.NoError(t, err)
+	servicetest.RequireRun(t, p, proxytest.Timeout)
+
+	addr := p.Addr(proxy.ProtoUDP).String()
+	var servfails atomic.Int32
+	var noerrors atomic.Int32
+	var failures atomic.Int32
+	var wg sync.WaitGroup
+	for i := range total {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+
+			resp, exchErr := exchangeA(addr, fmt.Sprintf("hole-%d.test.", i), time.Second)
+			countBurstResult(resp, exchErr, &noerrors, &servfails, &failures)
+		}()
+	}
+
+	// While everything above is stuck, a local answer must still be fast.
+	require.Eventually(t, func() bool {
+		return inUpstream.Load() >= 1
+	}, time.Second, time.Millisecond)
+	started := time.Now()
+	resp, err := exchangeA(addr, saturatedLocalName, 300*time.Millisecond)
+	require.NoError(t, err)
+	requireAnswerIP(t, resp, net.ParseIP(saturatedLocalIP))
+	assert.Less(t, time.Since(started), 150*time.Millisecond)
+
+	wg.Wait()
+
+	t.Logf(
+		"blackhole %d: servfail=%d timed_out=%d noerror=%d",
+		total, servfails.Load(), failures.Load(), noerrors.Load(),
+	)
+
+	// Only capacity requests may wait; the rest fail fast instead of piling
+	// up goroutines.
+	assert.Equal(t, int32(capacity), failures.Load())
+	assert.Equal(t, int32(total-capacity), servfails.Load())
+	assert.Equal(t, int32(1), inUpstream.Load())
+}

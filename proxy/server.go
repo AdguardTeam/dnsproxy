@@ -145,16 +145,18 @@ func (dctx *DNSContext) isForbiddenARPA(privateNets netutil.SubnetSet, l *slog.L
 // respond writes the specified response to the client, if any.  d must not be
 // nil.
 func (p *Proxy) respond(ctx context.Context, d *DNSContext) {
-	// d.Conn can be nil in the case of a DoH request.
+	// d.Conn can be nil in the case of a UDP or DoH request.
 	if d.Conn != nil {
 		_ = d.Conn.SetWriteDeadline(p.time.Now().Add(defaultTimeout))
+	} else if d.PacketConn != nil {
+		_ = d.PacketConn.SetWriteDeadline(p.time.Now().Add(defaultTimeout))
 	}
 
 	var err error
 
 	switch d.Proto {
 	case ProtoUDP:
-		err = p.respondUDP(d.Res, d.Conn.(*net.UDPConn), net.UDPAddrFromAddrPort(d.Addr), d.localIP)
+		err = p.respondUDP(d.Res, d.PacketConn, d.udpSession)
 	case ProtoTCP:
 		err = p.respondTCP(d)
 	case ProtoTLS:

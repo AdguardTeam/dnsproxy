@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/netip"
 
 	"github.com/AdguardTeam/dnsproxy/internal/bootstrap"
 	proxynetutil "github.com/AdguardTeam/dnsproxy/internal/netutil"
@@ -20,7 +19,7 @@ import (
 // initUDPListeners initializes UDP listeners with configured addresses.
 func (p *Proxy) initUDPListeners(ctx context.Context) (err error) {
 	for _, a := range p.udpListenAddr {
-		var pc *net.UDPConn
+		var pc net.PacketConn
 		pc, sErr := p.listenUDP(ctx, a)
 		if sErr != nil {
 			return fmt.Errorf("listening on udp addr %s: %w", a, sErr)
@@ -34,46 +33,24 @@ func (p *Proxy) initUDPListeners(ctx context.Context) (err error) {
 
 // listenUDP returns a new UDP connection listening on addr.  addr must not be
 // nil.
-func (p *Proxy) listenUDP(ctx context.Context, addr *net.UDPAddr) (conn *net.UDPConn, err error) {
+func (p *Proxy) listenUDP(ctx context.Context, addr *net.UDPAddr) (conn net.PacketConn, err error) {
 	addrStr := addr.String()
 	p.logger.InfoContext(ctx, "creating udp server socket", "addr", addrStr)
 
-	conf := proxynetutil.ListenConfig(p.logger)
+	conf, err := proxynetutil.NewListenConfig(
+		proxynetutil.DefaultControl(p.logger, p.udpBufferSize),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("creating udp listen config: %w", err)
+	}
 
-	var packetConn net.PacketConn
 	err = p.bindWithRetry(ctx, func() (listenErr error) {
-		packetConn, listenErr = conf.ListenPacket(ctx, bootstrap.NetworkUDP, addrStr)
+		conn, listenErr = conf.ListenPacket(ctx, bootstrap.NetworkUDP, addrStr)
 
 		return listenErr
 	})
 	if err != nil {
 		return nil, fmt.Errorf("listening to udp socket: %w", err)
-	}
-
-	// TODO(e.burkov):  Use [errors.WithDeferred] for closing errors.
-
-	var ok bool
-	conn, ok = packetConn.(*net.UDPConn)
-	if !ok {
-		// TODO(e.burkov):  Close the connection.
-
-		return nil, fmt.Errorf("bad conn type: %T(%[1]v)", packetConn)
-	}
-
-	if p.udpBufferSize > 0 {
-		err = conn.SetReadBuffer(p.udpBufferSize)
-		if err != nil {
-			p.logClose(ctx, slog.LevelDebug, conn, "closing after failed read buffer size setting")
-
-			return nil, fmt.Errorf("setting udp buf size: %w", err)
-		}
-	}
-
-	err = proxynetutil.UDPSetOptions(conn)
-	if err != nil {
-		p.logClose(ctx, slog.LevelDebug, conn, "closing after failed options setting")
-
-		return nil, fmt.Errorf("setting udp opts: %w", err)
 	}
 
 	p.logger.InfoContext(ctx, "listening to udp", "addr", conn.LocalAddr())
@@ -85,12 +62,16 @@ func (p *Proxy) listenUDP(ctx context.Context, addr *net.UDPAddr) (conn *net.UDP
 // reqSema must not be nil.
 //
 // See also the comment on [Proxy.requestsSema].
-func (p *Proxy) udpPacketLoop(ctx context.Context, conn *net.UDPConn, reqSema syncutil.Semaphore) {
+func (p *Proxy) udpPacketLoop(
+	ctx context.Context,
+	conn net.PacketConn,
+	reqSema syncutil.Semaphore,
+) {
 	p.logger.InfoContext(ctx, "entering udp listener loop", "addr", conn.LocalAddr())
 
 	b := make([]byte, dns.MaxMsgSize)
 	for p.isStarted() {
-		n, localIP, remoteAddr, err := proxynetutil.UDPRead(conn, b, p.udpOOBSize)
+		n, sess, err := netutil.ReadFromSession(conn, b)
 		// The documentation says to handle the packet even if err occurs.
 		if n > 0 {
 			// Make a copy of all bytes because ReadFrom() will overwrite the
@@ -113,7 +94,7 @@ func (p *Proxy) udpPacketLoop(ctx context.Context, conn *net.UDPConn, reqSema sy
 			go func() {
 				defer reqSema.Release()
 
-				p.udpHandlePacket(ctx, packet, localIP, remoteAddr, conn)
+				p.udpHandlePacket(ctx, packet, sess, conn)
 			}()
 		}
 
@@ -127,7 +108,7 @@ func (p *Proxy) udpPacketLoop(ctx context.Context, conn *net.UDPConn, reqSema sy
 
 // logUDPConnError writes suitable log message for given err.  conn must not be
 // nil.
-func logUDPConnError(err error, conn *net.UDPConn, l *slog.Logger) {
+func logUDPConnError(err error, conn net.PacketConn, l *slog.Logger) {
 	if errors.Is(err, net.ErrClosed) {
 		l.Debug("udp connection closed", "addr", conn.LocalAddr())
 	} else {
@@ -136,18 +117,17 @@ func logUDPConnError(err error, conn *net.UDPConn, l *slog.Logger) {
 }
 
 // udpHandlePacket processes the incoming UDP packet and sends a DNS response.
-// conn and raddr must not be nil.  localIP must be valid.
+// sess and conn must not be nil.
 func (p *Proxy) udpHandlePacket(
 	ctx context.Context,
 	packet []byte,
-	localIP netip.Addr,
-	raddr *net.UDPAddr,
-	conn *net.UDPConn,
+	sess netutil.PacketSession,
+	conn net.PacketConn,
 ) {
 	ctx, cancel := p.reqCtx.New(ctx)
 	defer cancel()
 
-	l := p.logger.With("raddr", raddr, "laddr", localIP, logKeyProto, ProtoUDP)
+	l := p.logger.With("raddr", sess.RemoteAddr(), "laddr", sess.LocalAddr(), logKeyProto, ProtoUDP)
 	l.DebugContext(ctx, "handling new packet")
 
 	req := &dns.Msg{}
@@ -168,11 +148,11 @@ func (p *Proxy) udpHandlePacket(
 		//
 		// See https://www.rfc-editor.org/rfc/rfc1035#section-4.1.1.
 		resp := p.messages.NewMsgFORMERR(req)
-		err = p.respondUDP(resp, conn, raddr, localIP)
+		err = p.respondUDP(resp, conn, sess)
 	} else {
-		d := p.newDNSContext(ProtoUDP, req, netutil.NetAddrToAddrPort(raddr))
-		d.Conn = conn
-		d.localIP = localIP
+		d := p.newDNSContext(ProtoUDP, req, netutil.NetAddrToAddrPort(sess.RemoteAddr()))
+		d.PacketConn = conn
+		d.udpSession = sess
 
 		err = p.handleDNSRequest(ctx, d)
 	}
@@ -184,12 +164,11 @@ func (p *Proxy) udpHandlePacket(
 // respondUDP sends the response message to the client.  It does nothing if resp
 // is nil.  It returns an error if writing the response fails, or if the number
 // of bytes written is not equal to the length of the packed message.  If resp
-// is not nil, conn and raddr must not be nil, and laddr must be valid.
+// is not nil, conn and sess must not be nil.
 func (p *Proxy) respondUDP(
 	resp *dns.Msg,
-	conn *net.UDPConn,
-	raddr *net.UDPAddr,
-	laddr netip.Addr,
+	conn net.PacketConn,
+	sess netutil.PacketSession,
 ) (err error) {
 	if resp == nil {
 		// Do nothing if no response has been written.
@@ -201,7 +180,7 @@ func (p *Proxy) respondUDP(
 		return fmt.Errorf("packing message: %w", err)
 	}
 
-	n, err := proxynetutil.UDPWrite(bytes, conn, raddr, laddr)
+	n, err := netutil.WriteToSession(conn, bytes, sess)
 	if err != nil {
 		if errors.Is(err, net.ErrClosed) {
 			return nil

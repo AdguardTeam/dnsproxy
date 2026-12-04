@@ -7,6 +7,7 @@ import (
 
 	"github.com/AdguardTeam/dnscrypt"
 	"github.com/AdguardTeam/dnsproxy/upstream"
+	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/c2h5oh/datasize"
 	"github.com/miekg/dns"
 	"github.com/quic-go/quic-go"
@@ -16,8 +17,17 @@ import (
 // by [Proxy] itself.
 type DNSContext struct {
 	// Conn is the underlying client connection.  It is nil if Proto is
-	// ProtoDNSCrypt, ProtoHTTPS, or ProtoQUIC.
+	// ProtoUDP, ProtoDNSCrypt, ProtoHTTPS, or ProtoQUIC.
 	Conn net.Conn
+
+	// PacketConn is the underlying client packet connection.  For [ProtoUDP]
+	// only.
+	PacketConn net.PacketConn
+
+	// udpSession is the session of the UDP packet, it's used to respond from
+	// the same local address the request was received on.  For [ProtoUDP]
+	// only.
+	udpSession netutil.PacketSession
 
 	// QUICConnection is the QUIC session from which we got the query.  For
 	// ProtoQUIC only.
@@ -65,9 +75,6 @@ type DNSContext struct {
 	// request's question if it's a PTR, SOA, or NS query for a private IP
 	// address.  It can be a single-address subnet as well as a zero-length one.
 	RequestedPrivateRDNS netip.Prefix
-
-	// localIP - local IP address (for UDP socket to call udpMakeOOBWithSrc)
-	localIP netip.Addr
 
 	// Addr is the address of the client.
 	Addr netip.AddrPort

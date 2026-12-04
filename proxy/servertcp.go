@@ -38,7 +38,10 @@ func (p *Proxy) listenTCP(ctx context.Context, addr *net.TCPAddr) (ln *net.TCPLi
 	addrStr := addr.String()
 	p.logger.InfoContext(ctx, "creating tcp server socket", "addr", addrStr)
 
-	conf := proxynetutil.ListenConfig(p.logger)
+	conf, err := proxynetutil.NewListenConfig(proxynetutil.DefaultControl(p.logger, 0))
+	if err != nil {
+		return nil, fmt.Errorf("creating tcp listen config: %w", err)
+	}
 
 	var listener net.Listener
 	err = p.bindWithRetry(ctx, func() (listenErr error) {

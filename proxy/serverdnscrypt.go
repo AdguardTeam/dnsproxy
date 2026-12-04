@@ -6,6 +6,7 @@ import (
 	"net/netip"
 
 	"github.com/AdguardTeam/dnscrypt"
+	proxynetutil "github.com/AdguardTeam/dnsproxy/internal/netutil"
 	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/AdguardTeam/golibs/syncutil"
@@ -90,6 +91,12 @@ func (p *Proxy) newDNSCryptServer(
 	addr netip.AddrPort,
 	proto dnscrypt.Proto,
 ) (s *dnscrypt.Server, err error) {
+	lc, err := proxynetutil.NewListenConfig(nil)
+	if err != nil {
+		// Don't wrap the error because it's informative enough as is.
+		return nil, err
+	}
+
 	p.logger.InfoContext(ctx, "creating dnscrypt server", "addr", addr, "proto", proto)
 
 	return dnscrypt.NewServer(&dnscrypt.ServerConfig{
@@ -97,6 +104,7 @@ func (p *Proxy) newDNSCryptServer(
 			proxy:   p,
 			reqSema: p.requestsSema,
 		},
+		ListenConfig: lc,
 		ResolverCert: p.dnsCryptResolverCert,
 		Logger:       p.logger,
 		ProviderName: p.dnsCryptProviderName,
@@ -108,7 +116,10 @@ func (p *Proxy) newDNSCryptServer(
 // dnsCryptHandler is the [dnscrypt.Handler] implementation that handles
 // requests in the Proxy.
 type dnsCryptHandler struct {
-	proxy   *Proxy
+	proxy *Proxy
+
+	// TODO(f.setrakov): Consider using [dnscrypt.ServerConfig.MaxGoroutines]
+	// instead.
 	reqSema syncutil.Semaphore
 }
 

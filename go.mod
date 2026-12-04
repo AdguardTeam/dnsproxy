@@ -3,8 +3,9 @@ module github.com/AdguardTeam/dnsproxy
 go 1.27.4
 
 require (
-	github.com/AdguardTeam/dnscrypt v0.0.3
-	github.com/AdguardTeam/golibs v0.35.20
+	// TODO(f.setrakov): !! Upd to tag.
+	github.com/AdguardTeam/dnscrypt v0.0.4-0.20261118122549-4822c9b2045b
+	github.com/AdguardTeam/golibs v0.35.21
 	github.com/ameshkov/dnsstamps v1.0.3
 	github.com/beefsack/go-rate v0.0.0-20220214233405-116f4ca011a0
 	github.com/bluele/gcache v0.0.2

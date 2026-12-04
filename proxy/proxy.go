@@ -20,7 +20,6 @@ import (
 	"github.com/AdguardTeam/dnscrypt"
 	"github.com/AdguardTeam/dnsproxy/internal/dnsmsg"
 	"github.com/AdguardTeam/dnsproxy/internal/fastip"
-	proxynetutil "github.com/AdguardTeam/dnsproxy/internal/netutil"
 	"github.com/AdguardTeam/dnsproxy/upstream"
 	"github.com/AdguardTeam/golibs/contextutil"
 	"github.com/AdguardTeam/golibs/errors"
@@ -246,7 +245,7 @@ type Proxy struct {
 	tlsListen []net.Listener
 
 	// udpListen are the listened UDP connections.
-	udpListen []*net.UDPConn
+	udpListen []net.PacketConn
 
 	// upstreamConf is a general set of DNS servers to forward requests to.
 	upstreamConf *UpstreamConfig
@@ -313,9 +312,6 @@ type Proxy struct {
 	// The size of the read buffer on the underlying socket.  Larger read
 	// buffers can handle larger bursts of requests before packets get dropped.
 	udpBufferSize int
-
-	// udpOOBSize is the size of the out-of-band data for UDP connections.
-	udpOOBSize int
 
 	// bindRetryCount is the number of retries for binding to an address for
 	// listening.  Zero means one attempt and no retries.
@@ -444,9 +440,8 @@ func New(c *Config) (p *Proxy, err error) {
 		rttLock:          &sync.Mutex{},
 		mu:               &sync.RWMutex{},
 		// 2 bytes may be used to store packet length (see TCP/TLS).
-		bytesPool:  syncutil.NewSlicePool[byte](2 + dns.MaxMsgSize),
-		udpOOBSize: proxynetutil.UDPGetOOBSize(),
-		time:       timeutil.SystemClock{},
+		bytesPool: syncutil.NewSlicePool[byte](2 + dns.MaxMsgSize),
+		time:      timeutil.SystemClock{},
 		messages: cmp.Or[MessageConstructor](
 			c.MessageConstructor,
 			dnsmsg.DefaultMessageConstructor{},
@@ -575,14 +570,6 @@ func (p *Proxy) Start(ctx context.Context) (err error) {
 	return nil
 }
 
-// logClose closes the closer and logs the error at the specified level if it
-// occurs.  c must not be nil.
-func (p *Proxy) logClose(ctx context.Context, l slog.Level, c io.Closer, msg string, args ...any) {
-	if err := c.Close(); err != nil {
-		p.logger.Log(ctx, l, msg, append(args, slogutil.KeyError, err)...)
-	}
-}
-
 // closeAll closes all closers and appends the occurred errors to errs.  closers
 // must not contain nil elements.
 func closeAll[C io.Closer](errs []error, closers ...C) (appended []error) {
@@ -709,7 +696,7 @@ func (p *Proxy) Addrs(proto Proto) (addrs []net.Addr) {
 	case ProtoHTTPS:
 		return collectAddrs(p.httpsListen, net.Listener.Addr)
 	case ProtoUDP:
-		return collectAddrs(p.udpListen, (*net.UDPConn).LocalAddr)
+		return collectAddrs(p.udpListen, net.PacketConn.LocalAddr)
 	case ProtoQUIC:
 		return collectAddrs(p.quicListen, (*quic.EarlyListener).Addr)
 	case ProtoDNSCrypt:
@@ -743,7 +730,7 @@ func (p *Proxy) Addr(proto Proto) (addr net.Addr) {
 	case ProtoHTTPS:
 		return firstAddr(p.httpsListen, net.Listener.Addr)
 	case ProtoUDP:
-		return firstAddr(p.udpListen, (*net.UDPConn).LocalAddr)
+		return firstAddr(p.udpListen, net.PacketConn.LocalAddr)
 	case ProtoQUIC:
 		return firstAddr(p.quicListen, (*quic.EarlyListener).Addr)
 	case ProtoDNSCrypt:

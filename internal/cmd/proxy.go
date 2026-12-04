@@ -99,20 +99,14 @@ func createProxyConfig(
 		CacheOptimisticMaxAge:    time.Duration(conf.OptimisticMaxAge),
 		CacheOptimistic:          conf.CacheOptimistic,
 		RefuseAny:                conf.RefuseAny,
-		// TODO(e.burkov):  The following CIDRs are aimed to match any address.
-		// This is not quite proper approach to be used by default so think
-		// about configuring it.
-		TrustedProxies: netutil.SliceSubnetSet{
-			netip.MustParsePrefix("0.0.0.0/0"),
-			netip.MustParsePrefix("::0/0"),
-		},
-		DNSSECEnabled:          conf.DNSSECEnabled,
-		EnableEDNSClientSubnet: conf.EnableEDNSSubnet,
-		UDPBufferSize:          conf.UDPBufferSize,
-		MaxGoroutines:          conf.MaxGoRoutines,
-		UsePrivateRDNS:         conf.UsePrivateRDNS,
-		PrivateSubnets:         netutil.SubnetSetFunc(netutil.IsLocallyServed),
-		RequestHandler:         ratelimitMw.Wrap(preMw.Wrap(proxy.DefaultHandler{})),
+		TrustedProxies:           netutil.SubnetSetFunc(netutil.IsLocallyServed),
+		DNSSECEnabled:            conf.DNSSECEnabled,
+		EnableEDNSClientSubnet:   conf.EnableEDNSSubnet,
+		UDPBufferSize:            conf.UDPBufferSize,
+		MaxGoroutines:            conf.MaxGoRoutines,
+		UsePrivateRDNS:           conf.UsePrivateRDNS,
+		PrivateSubnets:           netutil.SubnetSetFunc(netutil.IsLocallyServed),
+		RequestHandler:           ratelimitMw.Wrap(preMw.Wrap(proxy.DefaultHandler{})),
 		PendingRequests: &proxy.PendingRequestsConfig{
 			Enabled: conf.PendingRequestsEnabled,
 		},
@@ -128,6 +122,7 @@ func createProxyConfig(
 	errs = append(errs, conf.initDNSCryptConfig(proxyConf))
 	errs = append(errs, conf.initListenAddrs(proxyConf))
 	errs = append(errs, conf.initSubnets(proxyConf))
+	errs = append(errs, conf.initTrustedProxies(proxyConf))
 
 	return proxyConf, errors.Join(errs...)
 }
@@ -508,24 +503,63 @@ func (conf *configuration) initSubnets(proxyConf *proxy.Config) (err error) {
 	return conf.initPrivateSubnets(proxyConf)
 }
 
-// initSubnets sets the private subnets configuration into conf.
+// initPrivateSubnets sets the private subnets configuration into proxyConf.
+// proxyConf must not be nil.
 func (conf *configuration) initPrivateSubnets(proxyConf *proxy.Config) (err error) {
-	private := make([]netip.Prefix, 0, len(conf.PrivateSubnets))
-	for i, p := range conf.PrivateSubnets {
+	if len(conf.PrivateSubnets) == 0 {
+		return nil
+	}
+
+	set, err := parseSubnetSet(conf.PrivateSubnets)
+	if err != nil {
+		return fmt.Errorf("parsing private subnets: %w", err)
+	}
+
+	proxyConf.PrivateSubnets = set
+
+	return nil
+}
+
+// initTrustedProxies sets the trusted proxies configuration into proxyConf.
+// proxyConf must not be nil.
+func (conf *configuration) initTrustedProxies(proxyConf *proxy.Config) (err error) {
+	if len(conf.TrustedProxies) == 0 {
+		return nil
+	}
+
+	set, err := parseSubnetSet(conf.TrustedProxies)
+	if err != nil {
+		return fmt.Errorf("parsing trusted proxies: %w", err)
+	}
+
+	proxyConf.TrustedProxies = set
+
+	return nil
+}
+
+// parseSubnetSet parses a list of strings as a [netutil.SubnetSet].  Returns an
+// error if any of the strings is not a valid prefix.
+func parseSubnetSet(s []string) (set netutil.SubnetSet, err error) {
+	prefs := make([]netip.Prefix, 0, len(s))
+
+	var errs []error
+	for i, p := range s {
 		var pref netip.Prefix
 		pref, err = netip.ParsePrefix(p)
 		if err != nil {
-			return fmt.Errorf("parsing private subnet at index %d: %w", i, err)
+			errs = append(errs, fmt.Errorf("subnet at index %d: %w", i, err))
+
+			continue
 		}
 
-		private = append(private, pref)
+		prefs = append(prefs, pref)
 	}
 
-	if len(private) > 0 {
-		proxyConf.PrivateSubnets = netutil.SliceSubnetSet(private)
+	if err = errors.Join(errs...); err != nil {
+		return nil, fmt.Errorf("parsing subnets: %w", err)
 	}
 
-	return nil
+	return netutil.SliceSubnetSet(prefs), nil
 }
 
 // loadServersList loads a list of DNS servers from the specified list.  The

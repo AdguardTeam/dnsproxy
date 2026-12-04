@@ -911,7 +911,18 @@ const defaultUDPBufSize = 2048
 // upstream servers.  If err is nil, dctx.Res is guaranteed to be non-nil.  dctx
 // must not be nil and must be filled with the client's request.
 func (p *Proxy) Resolve(ctx context.Context, dctx *DNSContext) (err error) {
-	defer func() { err = errors.WithDeferred(err, errors.FromRecovered(recover())) }()
+	// Consider the request as pending initially to not mark it as done
+	// prematurely in the deferred function.
+	//
+	// TODO(e.burkov):  Consider tracking all requests.
+	isPending := true
+	defer func() {
+		recErr := errors.FromRecovered(recover())
+		err = errors.WithDeferred(err, recErr)
+		if !isPending {
+			p.pendingRequests.done(ctx, dctx, err)
+		}
+	}()
 
 	if p.enableEDNSClientSubnet {
 		dctx.processECS(p.ednsAddr, p.logger)
@@ -932,14 +943,10 @@ func (p *Proxy) Resolve(ctx context.Context, dctx *DNSContext) (err error) {
 
 		// Only add pending requests if the cache is enabled, since this is a
 		// mitigation against cache poisoning.
-		//
-		// TODO(e.burkov):  Consider tracking all requests.
-		var loaded bool
-		loaded, err = p.pendingRequests.queue(ctx, dctx)
-		if loaded {
+		isPending, err = p.pendingRequests.queue(ctx, dctx)
+		if isPending {
 			return err
 		}
-		defer func() { p.pendingRequests.done(ctx, dctx, err) }()
 
 		if p.replyFromCache(ctx, dctx) {
 			// Complete the response from cache.
@@ -953,12 +960,20 @@ func (p *Proxy) Resolve(ctx context.Context, dctx *DNSContext) (err error) {
 	var ok bool
 	ok, err = p.replyFromUpstream(ctx, dctx)
 
+	p.finishResolution(ctx, dctx, cacheWorks, ok)
+
+	return err
+}
+
+// finishResolution completes the resolution process for a DNS request,
+// regardless of whether the resolution was successful or not.
+func (p *Proxy) finishResolution(ctx context.Context, dctx *DNSContext, cacheWorks, resolved bool) {
 	// Don't cache the responses having CD flag, just like Dnsmasq does.  It
 	// prevents the cache from being poisoned with unvalidated answers which may
 	// differ from validated ones.
 	//
 	// See https://github.com/imp/dnsmasq/blob/770bce967cfc9967273d0acfb3ea018fb7b17522/src/forward.c#L1169-L1172.
-	if cacheWorks && ok && !dctx.Res.CheckingDisabled {
+	if cacheWorks && resolved && !dctx.Res.CheckingDisabled {
 		// Cache the response with DNSSEC RRs.
 		p.cacheResp(ctx, dctx)
 	}
@@ -971,8 +986,6 @@ func (p *Proxy) Resolve(ctx context.Context, dctx *DNSContext) (err error) {
 
 	// Complete the response.
 	dctx.scrub()
-
-	return err
 }
 
 // validateRequest returns a response for invalid request or nil if the request

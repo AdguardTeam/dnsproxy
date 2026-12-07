@@ -63,8 +63,7 @@
       }}
     'needs': 'BuildAndPublishDocker'
     'permissions':
-      # Download the artifact (release write goes via the Octopass token).
-      'contents': 'read'
+      'contents': 'write'
       # Octopass OIDC for the cross-repo token.
       'id-token': 'write'
     'uses': 'AdGuardSoftwareLimited/actions/.github/workflows/create-gh-release.yml@master'

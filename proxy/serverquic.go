@@ -160,6 +160,7 @@ func (p *Proxy) quicPacketLoop(
 			break
 		}
 		go func() {
+			defer slogutil.RecoverAndLog(ctx, p.logger)
 			defer reqSema.Release()
 
 			p.handleQUICConnection(ctx, conn, reqSema)
@@ -244,6 +245,8 @@ func (p *Proxy) handleQUICConnection(
 
 			return
 		}
+		// TODO(e.burkov):  Get rid of anonymous goroutine and use a named
+		// function instead.
 		go func() {
 			defer reqSema.Release()
 
@@ -313,8 +316,11 @@ func (p *Proxy) acceptStream(
 }
 
 // handleQUICStream reads DNS queries from the stream, processes them, and
-// writes back the response.  stream and conn must not be nil.
+// writes back the response.  stream and conn must not be nil.  It is intended
+// to be used as a goroutine.
 func (p *Proxy) handleQUICStream(ctx context.Context, stream *quic.Stream, conn *quic.Conn) {
+	defer slogutil.RecoverAndLog(ctx, p.logger)
+
 	bufPtr := p.bytesPool.Get()
 	defer p.bytesPool.Put(bufPtr)
 

@@ -110,7 +110,10 @@ func (p *Proxy) udpPacketLoop(ctx context.Context, conn *net.UDPConn, reqSema sy
 
 				break
 			}
+			// TODO(e.burkov):  Get rid of anonymous goroutine and use a named
+			// function instead.
 			go func() {
+				defer slogutil.RecoverAndLog(ctx, p.logger)
 				defer reqSema.Release()
 
 				p.udpHandlePacket(ctx, packet, localIP, remoteAddr, conn)

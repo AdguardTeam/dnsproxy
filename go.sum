@@ -8,8 +8,8 @@ cloud.google.com/go/compute/metadata v0.10.0 h1:pyKMUQSwchgkIBBJGdILqQbs/BNJXqwS
 cloud.google.com/go/compute/metadata v0.10.0/go.mod h1:rGFHRrIif570kSibjFTMbt6/4/tzgJWFGI/HVol4GIk=
 github.com/AdguardTeam/dnscrypt v0.0.3 h1:o2Zg+/CRCPS2lPobMzYs59aE3RNdMKfOBk34bPbbUbg=
 github.com/AdguardTeam/dnscrypt v0.0.3/go.mod h1:qCFs51rLfNzEDZqb6nz1tocVLnEearJ1zng6O3I6ecA=
-github.com/AdguardTeam/golibs v0.35.20 h1:Bwy8ARqWexButbhCbhCMvBJtNg2xbTd0jBmT95OaO3A=
-github.com/AdguardTeam/golibs v0.35.20/go.mod h1:Rovm3RZry+uYswnZBJ/YayQAxVbA4H2+1YSXLNJ1/gI=
+github.com/AdguardTeam/golibs v0.35.22 h1:edAfdoDjGHE2WHbHg3Xcg0xRp2/JXjo5rpCSdFWALuM=
+github.com/AdguardTeam/golibs v0.35.22/go.mod h1:Rovm3RZry+uYswnZBJ/YayQAxVbA4H2+1YSXLNJ1/gI=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 h1:qgnWTiWs1G7AqcKZegFvkJD1bmXJcaDU3uC0ELSgZ5U=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3/go.mod h1:XtxD48QPInqoj+GMlcRlXHEYsoOxFnP6w2JgIZ9rDS4=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 h1:Terj1CMW4+NY5CpWjSRkqLoxh2DkYDdv/FH2z0897Uc=

@@ -480,7 +480,8 @@ func initDNSCryptListenAddrs(proxyConf *proxy.Config, conf *configuration, addrs
 	}
 }
 
-// initSubnets sets the DNS64 configuration into conf.
+// initSubnets sets the DNS64 and private subnets configuration into proxyConf.
+// proxyConf must not be nil.
 //
 // TODO(d.kolyshev): Join errors.
 func (conf *configuration) initSubnets(proxyConf *proxy.Config) (err error) {
@@ -505,6 +506,9 @@ func (conf *configuration) initSubnets(proxyConf *proxy.Config) (err error) {
 
 // initPrivateSubnets sets the private subnets configuration into proxyConf.
 // proxyConf must not be nil.
+//
+// TODO(d.kolyshev):  Consider DRYing by making a function and providing
+// pointers to source and destination fields.
 func (conf *configuration) initPrivateSubnets(proxyConf *proxy.Config) (err error) {
 	if len(conf.PrivateSubnets) == 0 {
 		return nil
@@ -537,8 +541,8 @@ func (conf *configuration) initTrustedProxies(proxyConf *proxy.Config) (err erro
 	return nil
 }
 
-// parseSubnetSet parses a list of strings as a [netutil.SubnetSet].  Returns an
-// error if any of the strings is not a valid prefix.
+// parseSubnetSet parses a slice of strings as a [netutil.SubnetSet].  Returns
+// an error if any of the strings is not a valid prefix.
 func parseSubnetSet(s []string) (set netutil.SubnetSet, err error) {
 	prefs := make([]netip.Prefix, 0, len(s))
 

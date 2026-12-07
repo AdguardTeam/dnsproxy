@@ -88,7 +88,8 @@ func (p *Proxy) initTLSListeners(ctx context.Context) (err error) {
 }
 
 // tcpPacketLoop listens for incoming TCP packets.  proto must be either
-// [ProtoTCP] or [ProtoTLS].  l and reqSema must not be nil.
+// [ProtoTCP] or [ProtoTLS].  l and reqSema must not be nil.  It is intended to
+// be run as a goroutine.
 //
 // See also the comment on [Proxy.requestsSema].
 func (p *Proxy) tcpPacketLoop(
@@ -97,6 +98,8 @@ func (p *Proxy) tcpPacketLoop(
 	proto Proto,
 	reqSema syncutil.Semaphore,
 ) {
+	defer slogutil.RecoverAndLog(ctx, p.logger)
+
 	p.logger.InfoContext(ctx, "entering listener loop", "proto", proto, "addr", l.Addr())
 
 	for {

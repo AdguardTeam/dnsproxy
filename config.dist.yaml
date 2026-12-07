@@ -25,6 +25,10 @@ ratelimit: 0
 ratelimit-subnet-len-ipv4: 24
 ratelimit-subnet-len-ipv6: 64
 timeout: '10s'
+# Trusted list of CIDR networks to detect proxy servers addresses from where the
+# DoH requests should be handled.
+# trusted-proxies:
+#   - "192.168.0.1/32"
 udp-buf-size: 0
 upstream:
   - "1.1.1.1:53"

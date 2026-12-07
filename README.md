@@ -505,6 +505,13 @@ override the default.  For example, to trust a single proxy on the local network
     ;
 ```
 
+The option is also available in the YAML configuration file as `trusted-proxies`:
+
+```yaml
+trusted-proxies:
+  - "192.168.0.1/32"
+```
+
 ### Basic Auth for DoH
 
 By setting the `--https-userinfo` option you can use `dnsproxy` as a DoH proxy

@@ -37,6 +37,7 @@ const (
 	privateRDNSUpstreamsIdx
 	dns64PrefixIdx
 	privateSubnetsIdx
+	trustedProxiesIdx
 	bogusNXDomainIdx
 	hostsFilesIdx
 	timeoutIdx
@@ -218,6 +219,13 @@ var commandLineOptions = []*commandLineOption{
 		long:        "private-subnets",
 		short:       "",
 		valueType:   "subnet",
+	},
+	trustedProxiesIdx: {
+		description: "Trusted list of CIDR networks to detect proxy servers addresses from where " +
+			"DoH requests should be handled, can be specified multiple times.",
+		long:      "trusted-proxies",
+		short:     "",
+		valueType: "subnet",
 	},
 	bogusNXDomainIdx: {
 		description: "Transform the responses containing at least a single IP that matches " +
@@ -455,6 +463,7 @@ func parseCmdLineOptions(conf *configuration) (err error) {
 		privateRDNSUpstreamsIdx:     &conf.PrivateRDNSUpstreams,
 		dns64PrefixIdx:              &conf.DNS64Prefix,
 		privateSubnetsIdx:           &conf.PrivateSubnets,
+		trustedProxiesIdx:           &conf.TrustedProxies,
 		bogusNXDomainIdx:            &conf.BogusNXDomain,
 		hostsFilesIdx:               &conf.HostsFiles,
 		timeoutIdx:                  &conf.Timeout,

@@ -89,6 +89,10 @@ type configuration struct {
 	// addresses.
 	PrivateSubnets []string `yaml:"private-subnets"`
 
+	// TrustedProxies is the trusted list of CIDR networks to detect proxy
+	// servers addresses from where the DoH requests should be handled.
+	TrustedProxies []string `yaml:"trusted-proxies"`
+
 	// BogusNXDomain transforms responses that contain at least one of the given
 	// IP addresses into NXDOMAIN.
 	//

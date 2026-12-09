@@ -21,6 +21,7 @@ it can work as a `DNS-over-HTTPS`, `DNS-over-TLS` or `DNS-over-QUIC` server.
     - [Specifying private rDNS upstreams](#specifying-private-rdns-upstreams)
     - [EDNS Client Subnet](#edns-client-subnet)
     - [Bogus NXDomain](#bogus-nxdomain)
+    - [Trusted proxies](#trusted-proxies)
     - [Basic Auth for DoH](#basic-auth-for-doh)
 
 ## How to install
@@ -146,6 +147,8 @@ Usage of ./dnsproxy:
         Minimum TLS version, for example 1.0.
   --tls-port=port/-t port
         Listening ports for DNS-over-TLS.
+  --trusted-proxies=subnet
+        Trusted list of CIDR networks to detect proxy servers addresses from where DoH requests should be handled, can be specified multiple times.
   --udp-buf-size=int
         Set the size of the UDP buffer in bytes. A value <= 0 will use the system default.
   --upstream/-u
@@ -479,6 +482,34 @@ instead of responses containing any IP from `192.168.0.0`-`192.168.255.255`:
 
 ```shell
 ./dnsproxy -u 192.168.0.15:53 --bogus-nxdomain=192.168.0.0/16
+```
+
+### Trusted proxies
+
+When `dnsproxy` runs behind a DoH reverse proxy, it may determine the real client
+address from the `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, and
+`X-Forwarded-For` headers.  These headers are only trusted if the immediate peer
+is within one of the trusted proxy subnets.  By default, the set of local
+addresses from [RFC 6303][rfc6303] is used.
+
+Use the `--trusted-proxies` option, which can be specified multiple times, to
+override the default.  For example, to trust a single proxy on the local network:
+
+```shell
+./dnsproxy \
+    --https-port='443' \
+    --tls-crt='…/my.crt' \
+    --tls-key='…/my.key' \
+    --trusted-proxies='192.168.0.1/32' \
+    -u '94.140.14.14:53' \
+    ;
+```
+
+The option is also available in the YAML configuration file as `trusted-proxies`:
+
+```yaml
+trusted-proxies:
+  - "192.168.0.1/32"
 ```
 
 ### Basic Auth for DoH

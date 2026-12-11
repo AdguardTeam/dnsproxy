@@ -231,7 +231,8 @@ func splitConfigLine(confLine string) (upstreams, domains []string, err error) {
 	}
 
 	domainsLine, upstreamsLine, found := strings.Cut(confLine[len("[/"):], "/]")
-	if !found || upstreamsLine == "" {
+	upstreams = strings.Fields(upstreamsLine)
+	if !found || len(upstreams) == 0 {
 		return nil, nil, errors.Error("wrong upstream format")
 	}
 
@@ -252,7 +253,7 @@ func splitConfigLine(confLine string) (upstreams, domains []string, err error) {
 		domains = append(domains, strings.ToLower(confHost+labelSep))
 	}
 
-	return strings.Fields(upstreamsLine), domains, nil
+	return upstreams, domains, nil
 }
 
 // specifyUpstream specifies the upstream for domains.

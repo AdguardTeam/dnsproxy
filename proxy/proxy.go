@@ -224,6 +224,10 @@ type Proxy struct {
 	// them.
 	quicTransports []*quic.Transport
 
+	// recDetectorTracer is used to track UDP requests in case upstream modifies
+	// their ID.
+	recDetectorTracer *recursionDetectorExchangeTracer
+
 	// recDetector detects recursive requests that may appear when resolving
 	// requests for private addresses.
 	recDetector *recursionDetector
@@ -400,6 +404,8 @@ func New(c *Config) (p *Proxy, err error) {
 
 	logger := loggerOrDefault(c.Logger)
 
+	recDetector := newRecursionDetector(recursionTTL, cachedRecurrentReqNum)
+
 	p = &Proxy{
 		quicListenAddr:            c.QUICListenAddr,
 		tlsListenAddr:             c.TLSListenAddr,
@@ -455,7 +461,10 @@ func New(c *Config) (p *Proxy, err error) {
 			c.MessageConstructor,
 			dnsmsg.DefaultMessageConstructor{},
 		),
-		recDetector:     newRecursionDetector(recursionTTL, cachedRecurrentReqNum),
+		recDetector: recDetector,
+		recDetectorTracer: &recursionDetectorExchangeTracer{
+			detector: recDetector,
+		},
 		pendingRequests: pendingRequestsOrDefault(c.PendingRequests),
 		logger:          logger,
 	}
@@ -807,7 +816,7 @@ func (p *Proxy) replyFromUpstream(ctx context.Context, d *DNSContext) (ok bool, 
 	}
 
 	if isPrivate {
-		p.recDetector.add(d.Req)
+		ctx = proxynetutil.ContextWithExchangeTracer(ctx, p.recDetectorTracer)
 	}
 
 	src := "upstream"

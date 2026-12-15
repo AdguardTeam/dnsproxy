@@ -19,6 +19,7 @@ import (
 
 	"github.com/AdguardTeam/dnscrypt"
 	"github.com/AdguardTeam/dnsproxy/internal/bootstrap"
+	proxynetutil "github.com/AdguardTeam/dnsproxy/internal/netutil"
 	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
 	"github.com/AdguardTeam/golibs/netutil"
@@ -454,4 +455,27 @@ func validateResponse(req, resp *dns.Msg) (err error) {
 	}
 
 	return nil
+}
+
+// traceExchange traces given request using tracer from context, if any.  It
+// passes [proxynetutil.ExchangeTracerEventBeforeSend] as event to tracer.  req
+// must not be nil.
+//
+// TODO(f.setrakov): Consider using pools to reuse event structures.
+func traceExchange(
+	ctx context.Context,
+	req *dns.Msg,
+	addr net.Addr,
+	proto string,
+) {
+	t, ok := proxynetutil.ExchangeTracerFromContext(ctx)
+	if !ok {
+		return
+	}
+
+	t.On(ctx, &proxynetutil.ExchangeTracerEventBeforeSend{
+		Request: req,
+		Addr:    addr,
+		Proto:   proto,
+	})
 }

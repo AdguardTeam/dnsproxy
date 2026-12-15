@@ -221,6 +221,8 @@ func (p *dnsOverTLS) exchangeWithConn(
 	logBegin(ctx, p.logger, addr, networkTCP, req)
 	defer func() { logFinish(ctx, p.logger, addr, networkTCP, err) }()
 
+	traceExchange(ctx, req, conn.RemoteAddr(), networkTCP)
+
 	dnsConn := dns.Conn{Conn: conn}
 
 	if p.timeout > 0 {

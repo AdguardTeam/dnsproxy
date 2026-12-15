@@ -229,6 +229,9 @@ func (p *dnsOverHTTPS) exchangeHTTPS(
 	logBegin(ctx, p.logger, p.addrRedacted, n, req)
 	defer func() { logFinish(ctx, p.logger, p.addrRedacted, n, err) }()
 
+	// TODO(f.setrakov): Pass addr.
+	traceExchange(ctx, req, nil, n)
+
 	buf, err := req.Pack()
 	if err != nil {
 		return nil, fmt.Errorf("packing message: %w", err)

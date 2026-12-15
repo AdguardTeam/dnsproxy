@@ -124,6 +124,7 @@ func (p *plainDNS) dialExchange(
 	}
 	defer func(c net.Conn) { err = errors.WithDeferred(err, c.Close()) }(conn.Conn)
 
+	traceExchange(ctx, upstreamReq, conn.RemoteAddr(), network)
 	resp, _, err = client.ExchangeWithConnContext(ctx, upstreamReq, conn)
 	if isExpectedConnErr(err) {
 		if p.timeout > 0 {
@@ -150,19 +151,18 @@ func (p *plainDNS) dialExchange(
 
 // setRequestForNetwork sets connection options in conn and overrides the
 // upstream request, if necessary, depending on network.  If network is
-// [networkUDP] and orig has a zero ID, req is a copy of orig with a new ID to
-// increase entropy.  network must be either [networkUDP] or [networkTCP].  orig
-// and conn must not be nil.
+// [networkUDP], req is a copy of orig with a new ID to increase entropy.
+// network must be either [networkUDP] or [networkTCP].  orig and conn must not
+// be nil.
 func setRequestForNetwork(orig *dns.Msg, conn *dns.Conn, network network) (req *dns.Msg) {
-	req = orig
 	if network != networkUDP {
-		return req
+		return orig
 	}
 
 	conn.UDPSize = dns.MinMsgSize
 
-	if orig.Id == 0 {
-		req = orig.Copy()
+	req = orig.Copy()
+	for req.Id == orig.Id {
 		req.Id = dns.Id()
 	}
 

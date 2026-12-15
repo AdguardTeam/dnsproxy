@@ -99,6 +99,11 @@ func (p *dnsCrypt) exchangeDNSCrypt(ctx context.Context, req *dns.Msg) (resp *dn
 		// Go on.
 	}
 
+	// NOTE: networkUDP is used here, to match the network used in
+	// [dnsCrypt.resetClient].
+	//
+	// TODO(f.setrakov): Pass addr.
+	traceExchange(ctx, req, nil, networkUDP)
 	resp, err = client.ExchangeContext(ctx, req, resolverInfo)
 	if resp != nil && resp.Truncated {
 		q := &req.Question[0]

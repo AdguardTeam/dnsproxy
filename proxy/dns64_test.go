@@ -307,6 +307,69 @@ func TestProxy_Resolve_dns64Synthesis(t *testing.T) {
 	}
 }
 
+func TestProxy_Resolve_dns64PrefixMapping(t *testing.T) {
+	t.Parallel()
+
+	ansA := proxytest.NewRR(t, proxytest.FQDN, dns.TypeA, proxytest.TTL, net.ParseIP("192.0.2.33"))
+	onExchange := func(_ context.Context, req *dns.Msg) (resp *dns.Msg, err error) {
+		resp = (&dns.Msg{}).SetReply(req)
+		if req.Question[0].Qtype == dns.TypeA {
+			resp.Answer = []dns.RR{dns.Copy(ansA)}
+		}
+
+		return resp, nil
+	}
+
+	testCases := []struct {
+		prefix string
+		want   string
+	}{{
+		prefix: "2001:db8::/32",
+		want:   "2001:db8:c000:221::",
+	}, {
+		prefix: "2001:db8:100::/40",
+		want:   "2001:db8:1c0:2:21::",
+	}, {
+		prefix: "2001:db8:122::/48",
+		want:   "2001:db8:122:c000:2:2100::",
+	}, {
+		prefix: "2001:db8:122:300::/56",
+		want:   "2001:db8:122:3c0:0:221::",
+	}, {
+		prefix: "2001:db8:122:344::/64",
+		want:   "2001:db8:122:344:c0:2:2100::",
+	}, {
+		prefix: "2001:db8:122:344::/96",
+		want:   "2001:db8:122:344::192.0.2.33",
+	}, {
+		prefix: "2001:db8:122:344:1200::/72",
+		want:   "2001:db8:122:344:1200:0:c000:221",
+	}, {
+		prefix: "2001:db8:122:344:1234::/80",
+		want:   "2001:db8:122:344:1234:0:c000:221",
+	}}
+
+	for _, tc := range testCases {
+		t.Run(tc.prefix, func(t *testing.T) {
+			t.Parallel()
+
+			ups := newTestUpstreamWithExchange(t, onExchange)
+			p := newTestProxy(t, &proxy.Config{
+				Logger:         testLogger,
+				UpstreamConfig: &proxy.UpstreamConfig{Upstreams: []upstream.Upstream{ups}},
+				DNS64Prefs:     []netip.Prefix{netip.MustParsePrefix(tc.prefix)},
+				UseDNS64:       true,
+			})
+			dctx := &proxy.DNSContext{Req: (&dns.Msg{}).SetQuestion(proxytest.FQDN, dns.TypeAAAA)}
+			require.NoError(t, p.Resolve(t.Context(), dctx))
+			require.Len(t, dctx.Res.Answer, 1)
+
+			aaaa := testutil.RequireTypeAssert[*dns.AAAA](t, dctx.Res.Answer[0])
+			assert.Equal(t, net.ParseIP(tc.want), aaaa.AAAA)
+		})
+	}
+}
+
 func TestProxy_Resolve_dns64Filtered(t *testing.T) {
 	t.Parallel()
 

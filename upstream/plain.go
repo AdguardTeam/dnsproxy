@@ -161,6 +161,9 @@ func setRequestForNetwork(orig *dns.Msg, conn *dns.Conn, network network) (req *
 
 	conn.UDPSize = dns.MinMsgSize
 
+	// Use random ID for upstream querying.
+	//
+	// See https://www.rfc-editor.org/info/rfc5625/#section-6.1.
 	req = orig.Copy()
 	for req.Id == orig.Id {
 		req.Id = dns.Id()

@@ -3,7 +3,7 @@
 # This comment is used to simplify checking local copies of the Dockerfile.
 # Bump this number every time a significant change is made to this Dockerfile.
 #
-# AdGuard-Project-Version: 11
+# AdGuard-Project-Version: 15
 
 # Dockerfile guidelines:
 #
@@ -25,9 +25,12 @@
 #    Docker daemon, which can invalidate the cache.
 #
 # 6. Add a CACHE_BUSTER argument to stages to be able to rerun the stages if
-#    needed.  Keep it in sync with .github/workflows/.
+#    needed.  Keep it in sync with the files in .github/workflows/.
+#
+# 7. Check your Dockerfile with hadolint.  It's not obligatory, but it helps
+#    avoiding common issues.
 
-ARG BASE_IMAGE=adguard/go-builder:1.27.4--1
+ARG BASE_IMAGE=adguard/go-builder:1.27.5--1
 
 # The dependencies stage is needed to install packages and tool dependencies.
 # This is also where binaries like osslsigncode, which may be required for tests
@@ -36,16 +39,18 @@ ARG BASE_IMAGE=adguard/go-builder:1.27.4--1
 # Use fake BRANCH and REVISION values to both prevent git calls and also not
 # ruin the caching with ARGs.
 #
-# NOTE:  Only ADD the files required to install the dependencies.
+# NOTE:  Only COPY the files required to install the dependencies.
 FROM "$BASE_IMAGE" AS dependencies
-ADD Makefile go.mod go.sum /app/
-ADD scripts /app/scripts
+COPY Makefile go.mod go.sum /app/
+COPY scripts /app/scripts
 WORKDIR /app
 RUN \
 	--mount=type=cache,id=gocache,target=/root/.cache/go-build \
 	--mount=type=cache,id=gopath,target=/go \
 <<-'EOF'
+#!/bin/sh
 set -e -f -u -x
+if (set -o 'pipefail') ; then set -o 'pipefail' ; fi
 make \
 	BRANCH='master' \
 	REVISION='0000000000000000000000000000000000000000' \
@@ -61,26 +66,42 @@ EOF
 # Use fake BRANCH and REVISION values to both prevent git calls and also not
 # ruin the caching with ARGs.  IGNORE_NON_REPRODUCIBLE is set to 1 to make this
 # stage reproducible even when linters that query external sources fail.
+#
+# NOTE:  go-deps is necessary to download the modules of the linter tool
+# dependencies, so that the "go: downloading" messages are not treated as linter
+# output by the "run_linter -e" checks in ./scripts/make/go-lint.sh.  This may
+# happen in CI, where builds may receive a fresh cache mount.
 FROM dependencies AS linter
-ADD . /app
+COPY . /app
 WORKDIR /app
 RUN \
 	--mount=type=cache,id=gocache,target=/root/.cache/go-build \
 	--mount=type=cache,id=gopath,target=/go \
 <<-'EOF'
+#!/bin/sh
 set -e -f -u -x
+if (set -o 'pipefail') ; then set -o 'pipefail' ; fi
 export GOMAXPROCS=2
 make \
 	BRANCH='master' \
 	IGNORE_NON_REPRODUCIBLE='1' \
 	REVISION='0000000000000000000000000000000000000000' \
 	VERBOSE=1 \
+	go-deps \
 	go-lint \
 	md-lint \
 	sh-lint \
 	txt-lint \
+	2>&1 \
+	| tee /lint-output.txt \
 	;
 EOF
+
+# linter-exporter exports the test result to the host machine so that it could
+# parse and analyze it.  This stage should only be used in a CI.
+FROM scratch AS linter-exporter
+ARG CACHE_BUSTER=0
+COPY --from=linter /lint-output.txt /lint-output.txt
 
 # The test stage.  TEST_REPORTS_DIR is set to create JUnit reports for the
 # tester-exporter stage; run with --build-arg TEST_REPORTS_DIR='' if you don't
@@ -102,30 +123,41 @@ RUN \
 	--mount=type=cache,id=gocache,target=/root/.cache/go-build \
 	--mount=type=cache,id=gopath,target=/go \
 <<-'EOF'
+#!/bin/sh
 set -e -f -u -x
-export GOMAXPROCS=1
-
+if (set -o 'pipefail') ; then set -o 'pipefail' ; fi
+export GOMAXPROCS=2
 make \
 	BRANCH='master' \
 	REVISION='0000000000000000000000000000000000000000' \
 	TEST_REPORTS_DIR="$TEST_REPORTS_DIR" \
 	VERBOSE=1 \
 	go-test \
-	go-bench \
 	;
 
-exit_code="$(cat "${TEST_REPORTS_DIR}/test-exit-code.txt")"
+if [ "$TEST_REPORTS_DIR" = '' ]; then
+	exit_code='0'
+else
+	exit_code="$(cat "${TEST_REPORTS_DIR}/test-exit-code.txt")"
+fi
 readonly exit_code
 
-# TODO(d.kolyshev):  Run go-fuzz.
+# TODO(d.kolyshev):  Add fuzzing and run go-fuzz here.
+make \
+	BRANCH='master' \
+	REVISION='0000000000000000000000000000000000000000' \
+	VERBOSE=1 \
+	go-bench \
+	;
 
 exit "$exit_code"
 EOF
 
 # tester-exporter exports the test result to the host machine so that it could
-# parse and analyze it.  This stage should only used in a CI.
+# parse and analyze it.  This stage should only be used in a CI.
 #
-# It the file test-report.xml, which contains test results in the JUnit format.
+# It copies the file test-report.xml, which contains test results in the JUnit
+# format.
 #
 # Run the following command to export the test result:
 #

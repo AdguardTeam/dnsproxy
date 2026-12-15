@@ -3,6 +3,7 @@ package upstream
 import (
 	"context"
 	"net/netip"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -194,7 +195,17 @@ func TestDNSCrypt_Exchange_deadline(t *testing.T) {
 
 	ctx := testutil.ContextWithTimeout(t, testTimeout)
 	res, err := u.Exchange(ctx, req)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	require.Error(t, err)
+
+	// poll.ErrDeadlineExceeded from Go's src/internal/poll/fd.go is sometimes
+	// returned here.  It's not compatible with context.DeadlineExceededError,
+	// so expect it.
+	//
+	// See go doc --all -u poll.DeadlineExceededError.
+	if !errors.Is(err, context.DeadlineExceeded) {
+		require.ErrorIsf(t, err, os.ErrDeadlineExceeded, "error: %T(%[1]+v)", err)
+	}
 
 	assert.Nil(t, res)
 }

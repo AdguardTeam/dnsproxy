@@ -103,6 +103,19 @@ func TestParseUpstreamsConfig_noDuplicates(t *testing.T) {
 	assert.Same(t, u1, u2)
 }
 
+func TestParseUpstreamsConfig_missingDomainUpstream(t *testing.T) {
+	t.Parallel()
+
+	for _, line := range []string{"[/example.com/]", "[/example.com/]   "} {
+		t.Run(line, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := proxy.ParseUpstreamsConfig([]string{line}, nil)
+			require.EqualError(t, err, "parsing error at index 0: wrong upstream format")
+		})
+	}
+}
+
 func TestUpstreamConfig_Validate(t *testing.T) {
 	t.Parallel()
 

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -100,16 +102,21 @@ func subtestRandomizeID(tb testing.TB, wantEqual assert.ComparisonAssertionFunc,
 	})
 	testutil.CleanupAndRequireSuccess(tb, srv.Close)
 
-	addr := fmt.Sprintf("%s://%s:%d", net, netutil.IPv4Localhost(), srv.port)
-	u, err := AddressToUpstream(addr, &Options{
+	addr := netip.AddrPortFrom(netutil.IPv4Localhost(), uint16(srv.port))
+	u := url.URL{
+		Scheme: net,
+		Host:   addr.String(),
+	}
+
+	ups, err := AddressToUpstream(u.String(), &Options{
 		Logger:  testLogger,
 		Timeout: testTimeout,
 	})
 	require.NoError(tb, err)
-	testutil.CleanupAndRequireSuccess(tb, u.Close)
+	testutil.CleanupAndRequireSuccess(tb, ups.Close)
 
 	ctx := testutil.ContextWithTimeout(tb, testTimeout)
-	gotResp, err := u.Exchange(ctx, req)
+	gotResp, err := ups.Exchange(ctx, req)
 	require.NoError(tb, err)
 
 	assert.Equal(tb, wantResp.Id, gotResp.Id)

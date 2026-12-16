@@ -816,7 +816,7 @@ func (p *Proxy) replyFromUpstream(ctx context.Context, d *DNSContext) (ok bool, 
 	}
 
 	if isPrivate {
-		ctx = proxynetutil.ContextWithExchangeTracer(ctx, p.recDetectorTracer)
+		ctx = upstream.ContextWithExchangeTracer(ctx, p.recDetectorTracer)
 	}
 
 	src := "upstream"

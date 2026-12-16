@@ -19,7 +19,6 @@ import (
 
 	"github.com/AdguardTeam/dnscrypt"
 	"github.com/AdguardTeam/dnsproxy/internal/bootstrap"
-	proxynetutil "github.com/AdguardTeam/dnsproxy/internal/netutil"
 	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
 	"github.com/AdguardTeam/golibs/netutil"
@@ -468,12 +467,12 @@ func traceExchange(
 	addr net.Addr,
 	proto string,
 ) {
-	t, ok := proxynetutil.ExchangeTracerFromContext(ctx)
+	t, ok := ExchangeTracerFromContext(ctx)
 	if !ok {
 		return
 	}
 
-	t.On(ctx, &proxynetutil.ExchangeTracerEventBeforeSend{
+	t.On(ctx, &ExchangeTracerEventBeforeSend{
 		Request: req,
 		Addr:    addr,
 		Proto:   proto,

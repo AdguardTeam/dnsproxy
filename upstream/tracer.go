@@ -1,4 +1,4 @@
-package netutil
+package upstream
 
 import (
 	"context"

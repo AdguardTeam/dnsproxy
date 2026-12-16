@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"time"
 
-	proxynetutil "github.com/AdguardTeam/dnsproxy/internal/netutil"
+	"github.com/AdguardTeam/dnsproxy/upstream"
 	"github.com/AdguardTeam/golibs/cache/bytecache"
 	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/miekg/dns"
@@ -111,9 +111,9 @@ type recursionDetectorExchangeTracer struct {
 // *recursionDetectorExchangeTracer.
 func (r *recursionDetectorExchangeTracer) On(
 	ctx context.Context,
-	event proxynetutil.ExchangeTracerEvent,
+	event upstream.ExchangeTracerEvent,
 ) {
-	eventBeforeSend, ok := event.(*proxynetutil.ExchangeTracerEventBeforeSend)
+	eventBeforeSend, ok := event.(*upstream.ExchangeTracerEventBeforeSend)
 	if !ok {
 		return
 	}

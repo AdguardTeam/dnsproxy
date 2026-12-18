@@ -28,7 +28,14 @@ type pendingRequests interface {
 // defaultPendingRequests is a default implementation of the [pendingRequests]
 // interface.  It must be created with [newDefaultPendingRequests].
 type defaultPendingRequests struct {
-	storage *syncutil.Map[string, *pendingRequest]
+	storage *syncutil.Map[pendingRequestKey, *pendingRequest]
+}
+
+// pendingRequestKey groups identical queries within the same custom upstream
+// configuration.  A nil config identifies requests using the proxy's defaults.
+type pendingRequestKey struct {
+	config *CustomUpstreamConfig
+	msg    string
 }
 
 // pendingRequest is a structure that stores the query state and result.
@@ -51,7 +58,7 @@ type pendingRequest struct {
 // newDefaultPendingRequests creates a new instance of DefaultPendingRequests.
 func newDefaultPendingRequests() (pr *defaultPendingRequests) {
 	return &defaultPendingRequests{
-		storage: syncutil.NewMap[string, *pendingRequest](),
+		storage: syncutil.NewMap[pendingRequestKey, *pendingRequest](),
 	}
 }
 
@@ -64,19 +71,11 @@ func (pr *defaultPendingRequests) queue(
 	ctx context.Context,
 	dctx *DNSContext,
 ) (loaded bool, err error) {
-	var key []byte
-	if dctx.ReqECS != nil {
-		ones, _ := dctx.ReqECS.Mask.Size()
-		key = msgToKeyWithSubnet(dctx.Req, dctx.ReqECS.IP, ones)
-	} else {
-		key = msgToKey(dctx.Req)
-	}
-
 	req := &pendingRequest{
 		finish: make(chan struct{}),
 	}
 
-	pending, loaded := pr.storage.LoadOrStore(string(key), req)
+	pending, loaded := pr.storage.LoadOrStore(newPendingRequestKey(dctx), req)
 	if !loaded {
 		return false, nil
 	}
@@ -99,20 +98,7 @@ func (pr *defaultPendingRequests) queue(
 
 // done implements the [pendingRequests] interface for [defaultPendingRequests].
 func (pr *defaultPendingRequests) done(ctx context.Context, dctx *DNSContext, err error) {
-	var key []byte
-	if dctx.ReqECS != nil {
-		ones, _ := dctx.ReqECS.Mask.Size()
-		key = msgToKeyWithSubnet(dctx.Req, dctx.ReqECS.IP, ones)
-	} else {
-		key = msgToKey(dctx.Req)
-	}
-
-	pending, ok := pr.storage.Load(string(key))
-	if !ok {
-		panic(fmt.Errorf("loading pending request: key %x: %w", key, errors.ErrNoValue))
-	}
-
-	pending.resolveErr = err
+	key := newPendingRequestKey(dctx)
 
 	cloneCtx := &DNSContext{
 		Upstream:        dctx.Upstream,
@@ -123,10 +109,28 @@ func (pr *defaultPendingRequests) done(ctx context.Context, dctx *DNSContext, er
 		cloneCtx.Res = dctx.Res.Copy()
 	}
 
-	pending.cloneDNSCtx = cloneCtx
+	pending, ok := pr.storage.LoadAndDelete(key)
+	if !ok {
+		panic(fmt.Errorf("loading pending request: key %x: %w", key.msg, errors.ErrNoValue))
+	}
 
-	pr.storage.Delete(string(key))
+	pending.resolveErr = err
+	pending.cloneDNSCtx = cloneCtx
 	close(pending.finish)
+}
+
+// newPendingRequestKey returns the pending request key for dctx.  dctx must not
+// be nil.
+func newPendingRequestKey(dctx *DNSContext) (key pendingRequestKey) {
+	key.config = dctx.CustomUpstreamConfig
+	if ecs := dctx.ReqECS; ecs != nil {
+		ones, _ := ecs.Mask.Size()
+		key.msg = string(msgToKeyWithSubnet(dctx.Req, ecs.IP, ones))
+	} else {
+		key.msg = string(msgToKey(dctx.Req))
+	}
+
+	return key
 }
 
 // emptyPendingRequests is a no-op implementation of PendingRequests.  It is

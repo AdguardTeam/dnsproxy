@@ -3,7 +3,7 @@ package upstream
 import "context"
 
 // ctxKey is the type for context keys.
-type ctxKey int
+type ctxKey uint8
 
 // Context key values.
 const (
@@ -11,7 +11,7 @@ const (
 )
 
 // ContextWithExchangeTracer returns a new context with the given exchange
-// tracer.
+// tracer.  tracer must not be nil.
 func ContextWithExchangeTracer(
 	parent context.Context,
 	tracer ExchangeTracer,

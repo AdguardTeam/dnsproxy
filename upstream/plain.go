@@ -165,6 +165,9 @@ func setRequestForNetwork(orig *dns.Msg, conn *dns.Conn, network network) (req *
 	//
 	// See https://www.rfc-editor.org/info/rfc5625/#section-6.1.
 	req = orig.Copy()
+
+	// Assume that [dns.Id] eventually returns a different ID, so the loop
+	// terminates.
 	for req.Id == orig.Id {
 		req.Id = dns.Id()
 	}

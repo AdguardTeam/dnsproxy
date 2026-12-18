@@ -439,7 +439,11 @@ const errQuestion errors.Error = "bad question section"
 // validates the question section of resp.  req and resp must not be nil.
 func validateResponse(req, resp *dns.Msg) (err error) {
 	if qlen := len(resp.Question); qlen != 1 {
-		return fmt.Errorf("%w: only 1 question allowed; got %d", errQuestion, qlen)
+		return fmt.Errorf("%w: only 1 resp question allowed; got %d", errQuestion, qlen)
+	}
+
+	if len(req.Question) == 0 {
+		return fmt.Errorf("%w: missing request question", errQuestion)
 	}
 
 	reqQ, respQ := req.Question[0], resp.Question[0]
@@ -457,8 +461,8 @@ func validateResponse(req, resp *dns.Msg) (err error) {
 }
 
 // traceExchange traces given request using tracer from context, if any.  It
-// passes [proxynetutil.ExchangeTracerEventBeforeSend] as event to tracer.  req
-// must not be nil.
+// passes [ExchangeTracerEventBeforeSend] as event to tracer.  req must not be
+// nil.
 //
 // TODO(f.setrakov): Consider using pools to reuse event structures.
 func traceExchange(

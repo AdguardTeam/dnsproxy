@@ -100,14 +100,17 @@ func msgToSignature(msg *dns.Msg) (sig []byte) {
 	return sig
 }
 
-// recursionDetectorExchangeTracer is the [proxynetutil.ExchangeTracer]
+// recursionDetectorExchangeTracer is the [upstream.ExchangeTracer]
 // implementation that tracks event request in recursion detector.
 type recursionDetectorExchangeTracer struct {
 	// detector is used to track forwarded UDP requests.  It must not be nil.
 	detector *recursionDetector
 }
 
-// On implements the [proxynetutil.ExchangeTracer] interface for
+// type check
+var _ upstream.ExchangeTracer = (*recursionDetectorExchangeTracer)(nil)
+
+// On implements the [upstream.ExchangeTracer] interface for
 // *recursionDetectorExchangeTracer.
 func (r *recursionDetectorExchangeTracer) On(
 	ctx context.Context,

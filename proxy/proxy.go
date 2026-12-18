@@ -817,6 +817,7 @@ func (p *Proxy) replyFromUpstream(ctx context.Context, d *DNSContext) (ok bool, 
 
 	// TODO(f.setrakov): Consider putting tracer in context unconditionally.
 	if isPrivate {
+		// TODO(f.setrakov): Consider using a slice of tracers.
 		ctx = upstream.ContextWithExchangeTracer(ctx, p.recDetectorTracer)
 	}
 

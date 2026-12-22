@@ -252,8 +252,6 @@ func (p *dnsOverQUIC) exchangeQUIC(
 	logBegin(ctx, p.logger, addr, networkUDP, req)
 	defer func() { logFinish(ctx, p.logger, addr, networkUDP, err) }()
 
-	traceExchange(ctx, req, conn.RemoteAddr(), networkUDP)
-
 	buf, err := req.Pack()
 	if err != nil {
 		return nil, fmt.Errorf("failed to pack DNS message for DoQ: %w", err)
@@ -271,6 +269,7 @@ func (p *dnsOverQUIC) exchangeQUIC(
 		}
 	}
 
+	traceExchange(ctx, req, conn.RemoteAddr(), "quic")
 	_, err = stream.Write(proxyutil.AddPrefix(buf))
 	if err != nil {
 		return nil, fmt.Errorf("failed to write to a QUIC stream: %w", err)

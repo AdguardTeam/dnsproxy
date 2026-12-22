@@ -24,7 +24,9 @@ type ExchangeTracer interface {
 type ExchangeTracerEvent interface{ isExchangeTracerEvent() }
 
 // ExchangeTracerEventBeforeSend is the [ExchangeTracerEvent], which is
-// constructed right before sending request to upstream.
+// constructed right before sending request to upstream.  Behavior with regard
+// to main, fallback, and private upstreams depends on the upstream
+// implementation.
 //
 // NOTE: When multiple upstreams are involved, the number of calls to
 // [ExchangeTracer.On] is unspecified.
@@ -38,7 +40,14 @@ type ExchangeTracerEventBeforeSend struct {
 	// TODO(f.setrakov): Consider requiring it not to be nil.
 	Addr net.Addr
 
-	// Proto is the transport protocol of the upstream connection, e.g. "udp".
+	// Proto is the server protocol of the upstream connection.  It must be one
+	// of the following:
+	//	- "udp"
+	//	- "tcp"
+	//	- "tls"
+	//	- "https"
+	//	- "quic"
+	//	- "dnscrypt"
 	Proto string
 }
 

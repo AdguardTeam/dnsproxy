@@ -37,8 +37,8 @@ func TestProxy_HandleDNSRequest_tls(t *testing.T) {
 	serverConfig, caPem := proxytest.NewTLSConfig(t)
 	dnsProxy := newTestProxy(t, &proxy.Config{
 		Logger:         testLogger,
-		TLSListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		QUICListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		TLSListenAddr:  []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
+		QUICListenAddr: []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
 		TLSConfig:      serverConfig,
 		UpstreamConfig: &proxy.UpstreamConfig{
 			Upstreams: []upstream.Upstream{newTestUpstream(t)},
@@ -117,8 +117,8 @@ func TestProxy_HandleDNSRequest_emptyTCPMessage(t *testing.T) {
 
 	p := newTestProxy(t, &proxy.Config{
 		Logger:         testLogger,
-		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+		TCPListenAddr:  []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 		UpstreamConfig: upsConf,
 		TrustedProxies: proxytest.DefaultTrustedProxies,
 	})

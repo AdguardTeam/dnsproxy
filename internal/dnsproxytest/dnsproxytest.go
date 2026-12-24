@@ -38,14 +38,13 @@ const (
 )
 
 var (
-	// LocalhostAnyPort is a [netip.AddrPort] having a value of 127.0.0.1:0.
-	LocalhostAnyPort = netip.AddrPortFrom(netutil.IPv4Localhost(), 0)
+	// LocalhostAnyPortUDP is a [net.UDPAddr] for
+	// [netutil.IPv4LocalhostZeroPort].
+	LocalhostAnyPortUDP = net.UDPAddrFromAddrPort(netutil.IPv4LocalhostZeroPort())
 
-	// LocalhostAnyPortUDP is a [net.UDPAddr] for [LocalhostAnyPort].
-	LocalhostAnyPortUDP = net.UDPAddrFromAddrPort(LocalhostAnyPort)
-
-	// LocalhostAnyPortTCP is a [net.TCPAddr] for [LocalhostAnyPort].
-	LocalhostAnyPortTCP = net.TCPAddrFromAddrPort(LocalhostAnyPort)
+	// LocalhostAnyPortTCP is a [net.TCPAddr] for
+	// [netutil.IPv4LocalhostZeroPort].
+	LocalhostAnyPortTCP = net.TCPAddrFromAddrPort(netutil.IPv4LocalhostZeroPort())
 
 	// IPv4 is a common IPv4 address for tests.
 	IPv4 = net.IPv4(192, 0, 2, 1)

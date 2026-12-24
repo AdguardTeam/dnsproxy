@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/AdguardTeam/golibs/netutil/urlutil"
 	"github.com/AdguardTeam/golibs/testutil"
 	"github.com/miekg/dns"
@@ -279,7 +280,7 @@ func TestUpstreamDoH_serverRestart(t *testing.T) {
 func listenAndDiscard(tb testing.TB) (addr net.Addr, open *atomic.Int32) {
 	tb.Helper()
 
-	l, err := net.Listen("tcp", localhostAnyPort.String())
+	l, err := net.Listen("tcp", netutil.IPv4LocalhostZeroPortString)
 	require.NoError(tb, err)
 	testutil.CleanupAndRequireSuccess(tb, l.Close)
 

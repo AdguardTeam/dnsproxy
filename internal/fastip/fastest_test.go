@@ -179,8 +179,7 @@ func newTestReq(tb testing.TB) (req *dns.Msg) {
 func listen(tb testing.TB) (port uint) {
 	tb.Helper()
 
-	host := netip.AddrPortFrom(netutil.IPv4Localhost(), 0).String()
-	l, err := net.Listen("tcp", host)
+	l, err := net.Listen("tcp", netutil.IPv4LocalhostZeroPortString)
 	require.NoError(tb, err)
 	testutil.CleanupAndRequireSuccess(tb, l.Close)
 

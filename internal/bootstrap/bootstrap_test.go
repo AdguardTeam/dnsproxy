@@ -27,7 +27,7 @@ func newListener(tb testing.TB, network string, sig chan net.Addr) (ipp netip.Ad
 	tb.Helper()
 
 	// TODO(e.burkov):  Listen IPv6 as well, when the CI adds IPv6 interfaces.
-	l, err := net.Listen(network, "127.0.0.1:0")
+	l, err := net.Listen(network, netutil.IPv4LocalhostZeroPortString)
 	require.NoError(tb, err)
 	testutil.CleanupAndRequireSuccess(tb, l.Close)
 

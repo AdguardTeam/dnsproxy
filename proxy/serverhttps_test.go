@@ -19,6 +19,7 @@ import (
 	"github.com/AdguardTeam/dnsproxy/proxy"
 	"github.com/AdguardTeam/dnsproxy/upstream"
 	"github.com/AdguardTeam/golibs/httphdr"
+	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/AdguardTeam/golibs/netutil/urlutil"
 	"github.com/AdguardTeam/golibs/testutil"
 	"github.com/AdguardTeam/golibs/testutil/servicetest"
@@ -65,7 +66,7 @@ func TestProxy_HandleDNSRequest_https(t *testing.T) {
 			tlsConf, caPem := dnsproxytest.NewTLSConfig(t)
 
 			httpConf := &proxy.HTTPConfig{
-				ListenAddresses: []netip.AddrPort{dnsproxytest.LocalhostAnyPort},
+				ListenAddresses: []netip.AddrPort{netutil.IPv4LocalhostZeroPort()},
 				HTTP3Enabled:    tc.http3,
 			}
 
@@ -147,7 +148,7 @@ func subtestProxyRealIPDetection(
 
 	tlsConf, caPem := dnsproxytest.NewTLSConfig(tb)
 	httpConf := &proxy.HTTPConfig{
-		ListenAddresses: []netip.AddrPort{dnsproxytest.LocalhostAnyPort},
+		ListenAddresses: []netip.AddrPort{netutil.IPv4LocalhostZeroPort()},
 	}
 	trustedProxies := netip.PrefixFrom(trustedProxy, trustedProxy.BitLen())
 	dnsProxy := newTestProxy(tb, &proxy.Config{

@@ -51,8 +51,8 @@ func TestProxy_HandleDNSRequest_dns64Race(t *testing.T) {
 
 	dnsProxy := newTestProxy(t, &proxy.Config{
 		Logger:         testLogger,
-		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+		TCPListenAddr:  []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 		PrivateSubnets: netutil.SubnetSetFunc(netutil.IsLocallyServed),
 		UpstreamConfig: &proxy.UpstreamConfig{
 			Upstreams: []upstream.Upstream{ups},
@@ -456,8 +456,8 @@ func subtestProxyResolveDNS64(
 
 	p := newTestProxy(tb, &proxy.Config{
 		Logger:        testLogger,
-		UDPListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		TCPListenAddr: []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr: []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+		TCPListenAddr: []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 		UpstreamConfig: &proxy.UpstreamConfig{
 			Upstreams: []upstream.Upstream{ups},
 		},

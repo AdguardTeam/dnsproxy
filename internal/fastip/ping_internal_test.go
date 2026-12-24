@@ -106,7 +106,7 @@ func TestFastestAddr_PingAll_cache(t *testing.T) {
 	})
 
 	t.Run("not_cached", func(t *testing.T) {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		listener, err := net.Listen("tcp", netutil.IPv4LocalhostZeroPortString)
 		require.NoError(t, err)
 		testutil.CleanupAndRequireSuccess(t, listener.Close)
 

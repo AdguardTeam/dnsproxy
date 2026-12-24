@@ -77,8 +77,8 @@ func TestDNSContext_QueryStatistics_loadBalance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			conf := &proxy.Config{
 				Logger:         testLogger,
-				UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-				TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+				UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+				TCPListenAddr:  []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 				TrustedProxies: proxytest.DefaultTrustedProxies,
 				UpstreamConfig: tc.upstreamConf,
 				Fallbacks:      tc.fallbackConf,
@@ -155,8 +155,8 @@ func TestDNSContext_QueryStatistics_parallel(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			conf := &proxy.Config{
 				Logger:         testLogger,
-				UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-				TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+				UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+				TCPListenAddr:  []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 				TrustedProxies: proxytest.DefaultTrustedProxies,
 				UpstreamConfig: tc.upstreamConf,
 				Fallbacks:      tc.fallbackConf,
@@ -259,8 +259,8 @@ func TestDNSContext_QueryStatistics_fastest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			conf := &proxy.Config{
 				Logger:         testLogger,
-				UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-				TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+				UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+				TCPListenAddr:  []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 				TrustedProxies: proxytest.DefaultTrustedProxies,
 				UpstreamConfig: tc.upstreamConf,
 				Fallbacks:      tc.fallbackConf,

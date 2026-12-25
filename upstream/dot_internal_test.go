@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/AdguardTeam/golibs/testutil"
 	"github.com/miekg/dns"
 	"github.com/stretchr/testify/assert"
@@ -234,10 +235,10 @@ var _ io.Closer = (*testDoTServer)(nil)
 func startDoTServer(tb testing.TB, handler dns.HandlerFunc) (s *testDoTServer) {
 	tb.Helper()
 
-	tcpListener, err := net.Listen("tcp", "127.0.0.1:0")
+	tcpListener, err := net.Listen("tcp", netutil.IPv4LocalhostZeroPortString)
 	require.NoError(tb, err)
 
-	tlsConfig, rootCAs := createServerTLSConfig(tb, "127.0.0.1")
+	tlsConfig, rootCAs := createServerTLSConfig(tb, netutil.IPv4Localhost().String())
 	tlsListener := tls.NewListener(tcpListener, tlsConfig)
 
 	srv := &dns.Server{

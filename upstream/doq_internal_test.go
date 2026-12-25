@@ -17,6 +17,7 @@ import (
 	"github.com/AdguardTeam/dnsproxy/proxyutil"
 	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
+	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/AdguardTeam/golibs/testutil"
 	"github.com/miekg/dns"
 	"github.com/quic-go/quic-go"
@@ -25,7 +26,7 @@ import (
 )
 
 func TestDNSOverQUIC(t *testing.T) {
-	tlsConf, rootCAs := createServerTLSConfig(t, "127.0.0.1")
+	tlsConf, rootCAs := createServerTLSConfig(t, netutil.IPv4Localhost().String())
 
 	srv := startDoQServer(t, tlsConf, 0)
 
@@ -80,7 +81,7 @@ func TestDNSOverQUIC(t *testing.T) {
 func TestDNSOverQUIC_Exchange_quicCloseConn(t *testing.T) {
 	// Use the same tlsConf for all servers to preserve the data necessary for
 	// 0-RTT connections.
-	tlsConf, rootCAs := createServerTLSConfig(t, "127.0.0.1")
+	tlsConf, rootCAs := createServerTLSConfig(t, netutil.IPv4Localhost().String())
 
 	// Run the first server instance.
 	srv := startDoQServer(t, tlsConf, 0)
@@ -134,7 +135,7 @@ func TestDNSOverQUIC_serverRestart(t *testing.T) {
 
 	// Use the same tlsConf for all servers to preserve the data necessary for
 	// 0-RTT connections.
-	tlsConf, rootCAs := createServerTLSConfig(t, "127.0.0.1")
+	tlsConf, rootCAs := createServerTLSConfig(t, netutil.IPv4Localhost().String())
 
 	var addr netip.AddrPort
 	var upsStr string
@@ -184,7 +185,7 @@ func TestDNSOverQUIC_serverRestart(t *testing.T) {
 }
 
 func TestDNSOverQUIC_0RTT(t *testing.T) {
-	tlsConf, rootCAs := createServerTLSConfig(t, "127.0.0.1")
+	tlsConf, rootCAs := createServerTLSConfig(t, netutil.IPv4Localhost().String())
 
 	srv := startDoQServer(t, tlsConf, 0)
 

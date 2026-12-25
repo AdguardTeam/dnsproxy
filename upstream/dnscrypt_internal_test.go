@@ -2,7 +2,6 @@ package upstream
 
 import (
 	"context"
-	"net/netip"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -67,13 +66,12 @@ func startTestDNSCryptServer(
 	cert, err := rc.NewCert()
 	require.NoError(tb, err)
 
-	addr := netip.AddrPortFrom(netutil.IPv4Localhost(), 0)
 	srvUDP, err := dnscrypt.NewServer(&dnscrypt.ServerConfig{
 		Handler:      h,
 		ResolverCert: cert,
 		Logger:       testLogger,
 		ProviderName: rc.ProviderName,
-		Addr:         addr,
+		Addr:         netutil.IPv4LocalhostZeroPort(),
 		Proto:        dnscrypt.ProtoUDP,
 	})
 	require.NoError(tb, err)

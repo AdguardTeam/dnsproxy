@@ -18,6 +18,7 @@ import (
 	"github.com/AdguardTeam/dnsproxy/upstream"
 	"github.com/AdguardTeam/golibs/container"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
+	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/AdguardTeam/golibs/testutil"
 	"github.com/AdguardTeam/golibs/testutil/servicetest"
 	"github.com/miekg/dns"
@@ -71,8 +72,8 @@ func newTestProxy(tb testing.TB, conf *proxy.Config) (p *proxy.Proxy) {
 
 	conf = cmp.Or(conf, &proxy.Config{
 		Logger:        testLogger,
-		UDPListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		TCPListenAddr: []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr: []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+		TCPListenAddr: []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 		UpstreamConfig: &proxy.UpstreamConfig{
 			Upstreams: []upstream.Upstream{newTestUpstream(tb)},
 		},
@@ -212,8 +213,8 @@ func TestProxy_HandleDNSRequest_race(t *testing.T) {
 
 	dnsProxy := newTestProxy(t, &proxy.Config{
 		Logger:         testLogger,
-		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+		TCPListenAddr:  []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 		UpstreamConfig: upsConf,
 		TrustedProxies: proxytest.DefaultTrustedProxies,
 	})
@@ -340,7 +341,7 @@ func TestProxy_Resolve_cache(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newTestProxy(t, &proxy.Config{
 				Logger:         testLogger,
-				UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+				UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
 				UpstreamConfig: upsConf,
 				CacheEnabled:   tc.prxCacheEnabled,
 			})
@@ -361,7 +362,7 @@ func TestProxy_Resolve_cache(t *testing.T) {
 func TestProxy_Start_closeOnFail(t *testing.T) {
 	t.Parallel()
 
-	addr := net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)
+	addr := net.TCPAddrFromAddrPort(netutil.IPv4LocalhostZeroPort())
 	l, err := net.ListenTCP(bootstrap.NetworkTCP, addr)
 	require.NoError(t, err)
 
@@ -378,7 +379,7 @@ func TestProxy_Start_closeOnFail(t *testing.T) {
 	p := newTestProxy(t, &proxy.Config{
 		Logger: testLogger,
 		// Add a free address.
-		UDPListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr: []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
 		// Add a bound address.
 		TCPListenAddr:  []*net.TCPAddr{tcpAddr},
 		UpstreamConfig: &proxy.UpstreamConfig{Upstreams: []upstream.Upstream{ups}},
@@ -429,7 +430,7 @@ func TestProxy_ServeDNS_formatError(t *testing.T) {
 	require.NotEmpty(t, testNames)
 
 	p := newTestProxy(t, &proxy.Config{
-		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
 		UpstreamConfig: upsConf,
 		Logger:         testLogger,
 	})
@@ -535,8 +536,8 @@ func TestProxy_HandleDNSRequest_exchangeWithReservedDomains(t *testing.T) {
 	}
 	dnsProxy := newTestProxy(t, &proxy.Config{
 		Logger:         testLogger,
-		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+		TCPListenAddr:  []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 		UpstreamConfig: upsConf,
 		TrustedProxies: proxytest.DefaultTrustedProxies,
 	})
@@ -597,8 +598,8 @@ func TestProxy_HandleDNSRequest_oneByOneUpstreamsExchange(t *testing.T) {
 
 	dnsProxy := newTestProxy(t, &proxy.Config{
 		Logger:        testLogger,
-		UDPListenAddr: []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		TCPListenAddr: []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr: []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+		TCPListenAddr: []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 		UpstreamConfig: &proxy.UpstreamConfig{
 			Upstreams: []upstream.Upstream{errUpstream, errUpstream, newTestUpstream(t)},
 		},
@@ -694,8 +695,8 @@ func setupProxyHandleDNSRequestFallback(
 
 	dnsProxy := newTestProxy(tb, &proxy.Config{
 		Logger:         testLogger,
-		UDPListenAddr:  []*net.UDPAddr{net.UDPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
-		TCPListenAddr:  []*net.TCPAddr{net.TCPAddrFromAddrPort(proxytest.LocalhostAnyPort)},
+		UDPListenAddr:  []*net.UDPAddr{proxytest.LocalhostAnyPortUDP},
+		TCPListenAddr:  []*net.TCPAddr{proxytest.LocalhostAnyPortTCP},
 		UpstreamConfig: upsConf,
 		TrustedProxies: proxytest.DefaultTrustedProxies,
 		Fallbacks:      fallbackConf,

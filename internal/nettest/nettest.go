@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AdguardTeam/dnsproxy/internal/dnsproxytest"
+	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,7 +18,7 @@ import (
 func NewFreePort(tb testing.TB) (p uint) {
 	tb.Helper()
 
-	l, err := net.Listen("tcp", dnsproxytest.LocalhostAnyPort.String())
+	l, err := net.Listen("tcp", netutil.IPv4LocalhostZeroPortString)
 	require.NoError(tb, err)
 
 	p = uint(l.Addr().(*net.TCPAddr).Port)

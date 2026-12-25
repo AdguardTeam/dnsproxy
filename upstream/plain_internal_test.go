@@ -219,7 +219,7 @@ func startDNSServer(tb testing.TB, handler dns.HandlerFunc) (s *testDNSServer) {
 
 	s = &testDNSServer{}
 
-	udpListener, err := net.ListenPacket("udp", "127.0.0.1:0")
+	udpListener, err := net.ListenPacket("udp", netutil.IPv4LocalhostZeroPortString)
 	require.NoError(tb, err)
 
 	s.port = testutil.RequireTypeAssert[*net.UDPAddr](tb, udpListener.LocalAddr()).Port

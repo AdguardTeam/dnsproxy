@@ -471,7 +471,7 @@ func startDoHServer(
 	t *testing.T,
 	opts testDoHServerOptions,
 ) (s *testDoHServer) {
-	tlsConfig, rootCAs := createServerTLSConfig(t, "127.0.0.1")
+	tlsConfig, rootCAs := createServerTLSConfig(t, netutil.IPv4Localhost().String())
 	handler := opts.handler
 	if handler == nil {
 		handler = createDoHHandler()

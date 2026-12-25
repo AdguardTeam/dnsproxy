@@ -238,7 +238,7 @@ func startDoTServer(tb testing.TB, handler dns.HandlerFunc) (s *testDoTServer) {
 	tcpListener, err := net.Listen("tcp", netutil.IPv4LocalhostZeroPortString)
 	require.NoError(tb, err)
 
-	tlsConfig, rootCAs := createServerTLSConfig(tb, "127.0.0.1")
+	tlsConfig, rootCAs := createServerTLSConfig(tb, netutil.IPv4Localhost().String())
 	tlsListener := tls.NewListener(tcpListener, tlsConfig)
 
 	srv := &dns.Server{

@@ -71,7 +71,7 @@ func TestFastestAddr_ExchangeFastest(t *testing.T) {
 		// The alive IP is the just created local listener's address.  The dead
 		// one is known as TEST-NET-1 which shouldn't be routed at all.  See
 		// RFC-5737 (https://datatracker.ietf.org/doc/html/rfc5737).
-		aliveAddr := netip.MustParseAddr("127.0.0.1")
+		aliveAddr := netutil.IPv4Localhost()
 
 		alive := newTestAUpstream(t, []*dns.A{newTestRec(t, aliveAddr)})
 		dead := newTestAUpstream(t, []*dns.A{newTestRec(t, netip.MustParseAddr("192.0.2.1"))})
@@ -99,9 +99,8 @@ func TestFastestAddr_ExchangeFastest(t *testing.T) {
 
 		f.SetPingPorts([]uint{nettest.NewFreePort(t)})
 
-		firstIP := netip.MustParseAddr("127.0.0.1")
 		ups := newTestAUpstream(t, []*dns.A{
-			newTestRec(t, firstIP),
+			newTestRec(t, netutil.IPv4Localhost()),
 			newTestRec(t, netip.MustParseAddr("127.0.0.2")),
 			newTestRec(t, netip.MustParseAddr("127.0.0.3")),
 		})
@@ -114,7 +113,7 @@ func TestFastestAddr_ExchangeFastest(t *testing.T) {
 		require.NotEmpty(t, resp.Answer)
 
 		ip := testutil.RequireTypeAssert[*dns.A](t, resp.Answer[0]).A
-		assert.Equal(t, firstIP.AsSlice(), []byte(ip))
+		assert.Equal(t, netutil.IPv4Localhost().AsSlice(), []byte(ip))
 	}))
 }
 

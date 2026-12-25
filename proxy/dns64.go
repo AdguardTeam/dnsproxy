@@ -231,18 +231,26 @@ func (p *Proxy) shouldStripDNS64(req *dns.Msg) (ok bool) {
 // be a valid IPv4.  It panics, if there are no configured DNS64 prefixes,
 // because synthesis should not be performed unless DNS64 function enabled.
 //
-// TODO(e.burkov):  Remove pref from args when old API is removed.
+// See https://datatracker.ietf.org/doc/html/rfc6052#section-2.2.
 func (p *Proxy) mapDNS64(addr netip.Addr) (mapped net.IP) {
-	// Don't mask the address here since it should have already been masked on
-	// initialization stage.
-	prefData := p.dns64Prefs[0].Addr().As16()
+	pref := p.dns64Prefs[0]
+	mappedAddr := pref.Addr().As16()
 	addrData := addr.As4()
 
-	mapped = make(net.IP, net.IPv6len)
-	copy(mapped[:NAT64PrefixLength], prefData[:])
-	copy(mapped[NAT64PrefixLength:], addrData[:])
+	switch bits := pref.Bits(); bits {
+	case 32, 40, 48, 56, 64:
+		const uOctet = 8
+		prefixBytes := bits / 8
 
-	return mapped
+		// Leave the u octet zero, as it is in the masked prefix.
+		n := copy(mappedAddr[prefixBytes:uOctet], addrData[:])
+		copy(mappedAddr[uOctet+1:], addrData[n:])
+	default:
+		// Use the /96 layout for /96 and for legacy non-standard prefixes.
+		copy(mappedAddr[NAT64PrefixLength:], addrData[:])
+	}
+
+	return mappedAddr[:]
 }
 
 // synthRR synthesizes a DNS64 resource record in compliance with RFC 6147.  If

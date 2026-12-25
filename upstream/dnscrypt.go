@@ -99,6 +99,8 @@ func (p *dnsCrypt) exchangeDNSCrypt(ctx context.Context, req *dns.Msg) (resp *dn
 		// Go on.
 	}
 
+	// TODO(f.setrakov): Pass addr.
+	traceExchange(ctx, req, nil, "dnscrypt")
 	resp, err = client.ExchangeContext(ctx, req, resolverInfo)
 	if resp != nil && resp.Truncated {
 		q := &req.Question[0]

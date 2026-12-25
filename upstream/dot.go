@@ -231,6 +231,8 @@ func (p *dnsOverTLS) exchangeWithConn(
 		}
 	}
 
+	traceExchange(ctx, req, conn.RemoteAddr(), "tls")
+
 	err = dnsConn.WriteMsg(req)
 	if err != nil {
 		return nil, fmt.Errorf("sending request to %s: %w", addr, err)

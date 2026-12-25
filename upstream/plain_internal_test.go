@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,10 +43,10 @@ func TestUpstream_plainDNS(t *testing.T) {
 
 func TestUpstream_plainDNS_badID(t *testing.T) {
 	req := createTestMessage()
-	badIDResp := respondToTestMessage(req)
-	badIDResp.Id++
 
-	srv := startDNSServer(t, func(w dns.ResponseWriter, _ *dns.Msg) {
+	srv := startDNSServer(t, func(w dns.ResponseWriter, m *dns.Msg) {
+		badIDResp := respondToTestMessage(m)
+		badIDResp.Id++
 		require.NoError(testutil.PanicT{}, w.WriteMsg(badIDResp))
 	})
 	testutil.CleanupAndRequireSuccess(t, srv.Close)
@@ -66,6 +68,58 @@ func TestUpstream_plainDNS_badID(t *testing.T) {
 
 	assert.True(t, netErr.Timeout())
 	assert.Nil(t, resp)
+}
+
+func TestPlainDNS_Exchange_uniqueID(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tcp", func(t *testing.T) {
+		t.Parallel()
+
+		subtestRandomizeID(t, assert.Equal, "tcp")
+	})
+
+	t.Run("udp", func(t *testing.T) {
+		t.Parallel()
+
+		subtestRandomizeID(t, assert.NotEqual, "udp")
+	})
+}
+
+// subtestRandomizeID ensures that plain DNS upstream generates unique random ID
+// before forwarding the request to the upstream on a given network.  wantEqual
+// must not be nil.
+func subtestRandomizeID(tb testing.TB, wantEqual assert.ComparisonAssertionFunc, net network) {
+	req := createTestMessage()
+	wantResp := respondToTestMessage(req)
+
+	srv := startDNSServer(tb, func(w dns.ResponseWriter, m *dns.Msg) {
+		pt := testutil.NewPanicT(tb)
+		wantEqual(tb, wantResp.Id, m.Id)
+
+		resp := respondToTestMessage(m)
+		require.NoError(pt, w.WriteMsg(resp))
+	})
+	testutil.CleanupAndRequireSuccess(tb, srv.Close)
+
+	addr := netip.AddrPortFrom(netutil.IPv4Localhost(), uint16(srv.port))
+	u := url.URL{
+		Scheme: net,
+		Host:   addr.String(),
+	}
+
+	ups, err := AddressToUpstream(u.String(), &Options{
+		Logger:  testLogger,
+		Timeout: testTimeout,
+	})
+	require.NoError(tb, err)
+	testutil.CleanupAndRequireSuccess(tb, ups.Close)
+
+	ctx := testutil.ContextWithTimeout(tb, testTimeout)
+	gotResp, err := ups.Exchange(ctx, req)
+	require.NoError(tb, err)
+
+	assert.Equal(tb, wantResp.Id, gotResp.Id)
 }
 
 func TestUpstream_plainDNS_fallbackToTCP(t *testing.T) {
@@ -111,14 +165,16 @@ func TestUpstream_plainDNS_fallbackToTCP(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var udpReqNum, tcpReqNum atomic.Uint32
-			srv := startDNSServer(t, func(w dns.ResponseWriter, _ *dns.Msg) {
+			srv := startDNSServer(t, func(w dns.ResponseWriter, m *dns.Msg) {
 				var resp *dns.Msg
 				if w.RemoteAddr().Network() == networkUDP {
 					udpReqNum.Add(1)
-					resp = tc.udpResp
+					resp = tc.udpResp.Copy()
+					resp.Id = m.Id
 				} else {
 					tcpReqNum.Add(1)
-					resp = goodResp
+					resp = goodResp.Copy()
+					resp.Id = m.Id
 				}
 
 				require.NoError(testutil.PanicT{}, w.WriteMsg(resp))

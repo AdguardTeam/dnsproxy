@@ -269,6 +269,7 @@ func (p *dnsOverQUIC) exchangeQUIC(
 		}
 	}
 
+	traceExchange(ctx, req, conn.RemoteAddr(), "quic")
 	_, err = stream.Write(proxyutil.AddPrefix(buf))
 	if err != nil {
 		return nil, fmt.Errorf("failed to write to a QUIC stream: %w", err)

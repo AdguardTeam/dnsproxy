@@ -234,6 +234,13 @@ func (p *dnsOverHTTPS) exchangeHTTPS(
 		return nil, fmt.Errorf("packing message: %w", err)
 	}
 
+	// NOTE: Trace is called before replacing ID with zero to prevent
+	// false-positive recursion detector results on different DoH requests with
+	// a common name, and to preserve the original behavior.
+	//
+	// TODO(f.setrakov): Pass addr.
+	traceExchange(ctx, req, nil, "https")
+
 	// In order to maximize HTTP cache friendliness, DoH clients using media
 	// formats that include the ID field from the DNS message header, such as
 	// "application/dns-message", SHOULD use a DNS ID of 0 in every DNS request.

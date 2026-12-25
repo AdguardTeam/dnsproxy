@@ -1,9 +1,11 @@
 package proxy
 
 import (
+	"context"
 	"encoding/binary"
 	"time"
 
+	"github.com/AdguardTeam/dnsproxy/upstream"
 	"github.com/AdguardTeam/golibs/cache/bytecache"
 	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/miekg/dns"
@@ -96,4 +98,28 @@ func msgToSignature(msg *dns.Msg) (sig []byte) {
 	copy(sig[2*uint16sz:], []byte(q.Name))
 
 	return sig
+}
+
+// recursionDetectorExchangeTracer is the [upstream.ExchangeTracer]
+// implementation that tracks event request in recursion detector.
+type recursionDetectorExchangeTracer struct {
+	// detector is used to track forwarded requests.  It must not be nil.
+	detector *recursionDetector
+}
+
+// type check
+var _ upstream.ExchangeTracer = (*recursionDetectorExchangeTracer)(nil)
+
+// On implements the [upstream.ExchangeTracer] interface for
+// *recursionDetectorExchangeTracer.
+func (r *recursionDetectorExchangeTracer) On(
+	ctx context.Context,
+	event upstream.ExchangeTracerEvent,
+) {
+	eventBeforeSend, ok := event.(*upstream.ExchangeTracerEventBeforeSend)
+	if !ok {
+		return
+	}
+
+	r.detector.add(eventBeforeSend.Request)
 }

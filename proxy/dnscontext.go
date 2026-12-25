@@ -86,7 +86,9 @@ type DNSContext struct {
 	udpSize uint16
 
 	// IsPrivateClient is true if the client's address is considered private
-	// according to the configured private subnet set.
+	// according to the configured private subnet set.  This is used to
+	// determine whether a request is coming from a private client, ensuring
+	// that private IPs are not skipped when pinging.
 	IsPrivateClient bool
 
 	// adBit is the authenticated data flag from the request.

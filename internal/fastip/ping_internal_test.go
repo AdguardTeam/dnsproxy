@@ -21,7 +21,10 @@ type unit = struct{}
 // TODO(m.kazantsev):  Find a way to move to ping_test.go.
 func TestFastestAddr_PingAll_timeout(t *testing.T) {
 	t.Run("isolated", func(t *testing.T) {
-		f := New(&Config{Logger: slogutil.NewDiscardLogger()})
+		f := New(&Config{
+			Logger:         slogutil.NewDiscardLogger(),
+			PrivateSubnets: testPrivateSubnets,
+		})
 
 		waitCh := make(chan unit)
 		f.pinger.Control = func(_, _ string, _ syscall.RawConn) error {
@@ -40,7 +43,10 @@ func TestFastestAddr_PingAll_timeout(t *testing.T) {
 	})
 
 	t.Run("cached", func(t *testing.T) {
-		f := New(&Config{Logger: slogutil.NewDiscardLogger()})
+		f := New(&Config{
+			Logger:         slogutil.NewDiscardLogger(),
+			PrivateSubnets: testPrivateSubnets,
+		})
 
 		const lat uint = 42
 
@@ -84,7 +90,10 @@ func TestFastestAddr_PingAll_cache(t *testing.T) {
 	ip := netutil.IPv4Localhost()
 
 	t.Run("cached_failed", func(t *testing.T) {
-		f := New(&Config{Logger: slogutil.NewDiscardLogger()})
+		f := New(&Config{
+			Logger:         slogutil.NewDiscardLogger(),
+			PrivateSubnets: testPrivateSubnets,
+		})
 		f.cacheAddFailure(ip)
 
 		ctx := testutil.ContextWithTimeout(t, dnsproxytest.Timeout)
@@ -95,7 +104,10 @@ func TestFastestAddr_PingAll_cache(t *testing.T) {
 	t.Run("cached_successful", func(t *testing.T) {
 		const lat uint = 1
 
-		f := New(&Config{Logger: slogutil.NewDiscardLogger()})
+		f := New(&Config{
+			Logger:         slogutil.NewDiscardLogger(),
+			PrivateSubnets: testPrivateSubnets,
+		})
 		f.cacheAddSuccessful(ip, lat)
 
 		ctx := testutil.ContextWithTimeout(t, dnsproxytest.Timeout)
@@ -111,7 +123,10 @@ func TestFastestAddr_PingAll_cache(t *testing.T) {
 		testutil.CleanupAndRequireSuccess(t, listener.Close)
 
 		ip = netutil.IPv4Localhost()
-		f := New(&Config{Logger: slogutil.NewDiscardLogger()})
+		f := New(&Config{
+			Logger:         slogutil.NewDiscardLogger(),
+			PrivateSubnets: testPrivateSubnets,
+		})
 
 		f.pingPorts = []uint{uint(listener.Addr().(*net.TCPAddr).Port)}
 		ips := []netip.Addr{ip, ip}

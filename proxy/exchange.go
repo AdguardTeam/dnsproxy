@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AdguardTeam/dnsproxy/internal/fastip"
 	"github.com/AdguardTeam/dnsproxy/upstream"
 	"github.com/AdguardTeam/golibs/errors"
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
@@ -12,13 +13,15 @@ import (
 	"gonum.org/v1/gonum/stat/sampleuv"
 )
 
-// exchangeUpstreams resolves req using the given upstreams.  It returns the DNS
-// response, the upstream that successfully resolved the request, and the error
-// if any.
+// exchangeUpstreams resolves req using the given upstreams.  isPrivateClient
+// indicates whether the client making the request is within a private network.
+// The function returns the DNS response, the upstream that successfully
+// resolved the request, and the error if any.
 func (p *Proxy) exchangeUpstreams(
 	ctx context.Context,
 	req *dns.Msg,
 	ups []upstream.Upstream,
+	isPrivateClient bool,
 ) (resp *dns.Msg, u upstream.Upstream, err error) {
 	switch p.upstreamMode {
 	case UpstreamModeParallel:
@@ -26,7 +29,12 @@ func (p *Proxy) exchangeUpstreams(
 	case UpstreamModeFastestAddr:
 		switch req.Question[0].Qtype {
 		case dns.TypeA, dns.TypeAAAA:
-			return p.fastestAddr.ExchangeFastest(ctx, req, ups)
+			params := &fastip.RequestParams{
+				Request:         req,
+				Upstreams:       ups,
+				IsPrivateClient: isPrivateClient,
+			}
+			return p.fastestAddr.ExchangeFastest(ctx, params)
 		default:
 			// Go on to the load-balancing mode.
 		}

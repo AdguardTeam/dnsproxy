@@ -44,6 +44,10 @@ type FastestAddr struct {
 	// ipCache caches fastest IP addresses.
 	ipCache bytecache.Interface
 
+	// privateSubnets defines the set of private subnets that should be excluded
+	// from pinging if the client is considered non-private.
+	privateSubnets netutil.SubnetSet
+
 	// pingPorts are the ports to ping on.
 	pingPorts []uint
 
@@ -55,6 +59,10 @@ type FastestAddr struct {
 
 // Config contains all the fields necessary for proxy configuration.
 type Config struct {
+	// PrivateSubnets defines the set of private subnets that should be excluded
+	// from pinging if the client is considered non-private.  It must not be nil.
+	PrivateSubnets netutil.SubnetSet
+
 	// Logger is used as the base logger for the service.  If nil,
 	// [slog.Default] with [LogPrefix] is used.
 	Logger *slog.Logger
@@ -65,15 +73,16 @@ type Config struct {
 	PingWaitTimeout time.Duration
 }
 
-// New initializes a new instance of *FastestAddr.
+// New initializes a new instance of *FastestAddr.  c must be non-nil and valid.
 func New(c *Config) (f *FastestAddr) {
 	f = &FastestAddr{
 		ipCacheLock: &sync.Mutex{},
 		ipCache: bytecache.NewDefault(&bytecache.DefaultConfig{
 			MaxSize: 64 * datasize.KB,
 		}),
-		pingPorts: []uint{80, 443},
-		pinger:    &net.Dialer{Timeout: pingTCPTimeout},
+		pingPorts:      []uint{80, 443},
+		pinger:         &net.Dialer{Timeout: pingTCPTimeout},
+		privateSubnets: c.PrivateSubnets,
 	}
 
 	if c.PingWaitTimeout > 0 {
@@ -91,31 +100,50 @@ func New(c *Config) (f *FastestAddr) {
 	return f
 }
 
+// RequestParams is a structure that encapsulates all the parameters required for
+// performing a fastest-address DNS query.
+type RequestParams struct {
+	// Request represents the DNS request itself.  It must not be nil and must
+	// have at least one question in the [dns.Msg.Question] slice.
+	Request *dns.Msg
+
+	// Upstreams represents the list of upstream servers to query.  It must not
+	// be nil or empty.  Each element must not be nil.
+	Upstreams []upstream.Upstream
+
+	// IsPrivateClient indicates whether the client making the request is within
+	// a private network.  If true, private subnet IPs will not be excluded from
+	// pinging.
+	IsPrivateClient bool
+}
+
 // ExchangeFastest queries each specified upstream and returns the response with
 // the fastest IP address.  The fastest IP address is considered to be the first
 // one successfully dialed and other addresses are removed from the answer.
+// params must be non-nil and valid.
 func (f *FastestAddr) ExchangeFastest(
 	ctx context.Context,
-	req *dns.Msg,
-	ups []upstream.Upstream,
+	params *RequestParams,
 ) (resp *dns.Msg, u upstream.Upstream, err error) {
-	replies, err := upstream.ExchangeAll(ctx, ups, req)
+	replies, err := upstream.ExchangeAll(ctx, params.Upstreams, params.Request)
 	if err != nil {
+		// Do not wrap the error, because it is informative enough as is.
 		return nil, nil, err
 	}
 
+	host := strings.ToLower(params.Request.Question[0].Name)
 	ipSet := container.NewMapSet[netip.Addr]()
 	for _, r := range replies {
 		for _, rr := range r.Resp.Answer {
 			ip := ipFromRR(rr)
-			if ip.IsValid() && !ip.IsUnspecified() {
+
+			if f.shouldAddIP(ctx, host, ip, params.IsPrivateClient) {
 				ipSet.Add(ip)
 			}
 		}
 	}
 
 	ips := ipSet.Values()
-	host := strings.ToLower(req.Question[0].Name)
 	if pingRes := f.pingAll(ctx, host, ips); pingRes != nil {
 		return f.prepareReply(pingRes, replies)
 	}
@@ -123,6 +151,35 @@ func (f *FastestAddr) ExchangeFastest(
 	f.logger.DebugContext(ctx, "no fastest ip found, using the first response", "host", host)
 
 	return replies[0].Resp, replies[0].Upstream, nil
+}
+
+// shouldAddIP determines whether the given IP address should be added to the
+// set of candidate IPs for the fastest response.  It returns false if the IP is
+// a private subnet address and the client is not within a private network.
+// Otherwise, it returns true if the IP is valid and not unspecified.
+func (f *FastestAddr) shouldAddIP(
+	ctx context.Context,
+	host string,
+	ip netip.Addr,
+	isPrivateClient bool,
+) (ok bool) {
+	if !ip.IsValid() || ip.IsUnspecified() {
+		return false
+	}
+
+	unmapped := ip.Unmap()
+	if !isPrivateClient && f.privateSubnets.Contains(unmapped) {
+		f.logger.DebugContext(
+			ctx,
+			"skipping private subnet ip for non-private client",
+			"ip", unmapped,
+			"hostname", host,
+		)
+
+		return false
+	}
+
+	return true
 }
 
 // prepareReply converts replies into the DNS answer message according to res.

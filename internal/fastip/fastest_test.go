@@ -21,6 +21,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// testPrivateSubnets defines a set of private subnets for tests.
+var testPrivateSubnets = netutil.SubnetSetFunc(netutil.IsLocallyServed)
+
 // testReplacer is used to replace "/" and "_" with "-" in test domain names.
 var testReplacer = strings.NewReplacer("/", "-", "_", "-")
 
@@ -45,10 +48,16 @@ func TestFastestAddr_ExchangeFastest(t *testing.T) {
 		f := fastip.New(&fastip.Config{
 			Logger:          l,
 			PingWaitTimeout: testPingWaitTimeout,
+			PrivateSubnets:  testPrivateSubnets,
 		})
 
 		ctx := testutil.ContextWithTimeout(t, proxytest.Timeout)
-		resp, up, err := f.ExchangeFastest(ctx, newTestReq(t), []upstream.Upstream{u})
+		params := &fastip.RequestParams{
+			Request:         newTestReq(t),
+			Upstreams:       []upstream.Upstream{u},
+			IsPrivateClient: false,
+		}
+		resp, up, err := f.ExchangeFastest(ctx, params)
 		require.Error(t, err)
 
 		assert.ErrorIs(t, err, assert.AnError)
@@ -64,6 +73,7 @@ func TestFastestAddr_ExchangeFastest(t *testing.T) {
 		f := fastip.New(&fastip.Config{
 			Logger:          l,
 			PingWaitTimeout: testPingWaitTimeout,
+			PrivateSubnets:  testPrivateSubnets,
 		})
 
 		f.SetPingPorts([]uint{port})
@@ -77,7 +87,11 @@ func TestFastestAddr_ExchangeFastest(t *testing.T) {
 		dead := newTestAUpstream(t, []*dns.A{newTestRec(t, netip.MustParseAddr("192.0.2.1"))})
 
 		ctx := testutil.ContextWithTimeout(t, proxytest.Timeout)
-		rep, ups, err := f.ExchangeFastest(ctx, newTestReq(t), []upstream.Upstream{dead, alive})
+		rep, ups, err := f.ExchangeFastest(ctx, &fastip.RequestParams{
+			Request:         newTestReq(t),
+			Upstreams:       []upstream.Upstream{dead, alive},
+			IsPrivateClient: true,
+		})
 		require.NoError(t, err)
 
 		assert.Equal(t, ups, alive)
@@ -95,6 +109,7 @@ func TestFastestAddr_ExchangeFastest(t *testing.T) {
 		f := fastip.New(&fastip.Config{
 			Logger:          l,
 			PingWaitTimeout: testPingWaitTimeout,
+			PrivateSubnets:  testPrivateSubnets,
 		})
 
 		f.SetPingPorts([]uint{nettest.NewFreePort(t)})
@@ -107,7 +122,11 @@ func TestFastestAddr_ExchangeFastest(t *testing.T) {
 		})
 
 		ctx := testutil.ContextWithTimeout(t, proxytest.Timeout)
-		resp, _, err := f.ExchangeFastest(ctx, newTestReq(t), []upstream.Upstream{ups})
+		resp, _, err := f.ExchangeFastest(ctx, &fastip.RequestParams{
+			Request:         newTestReq(t),
+			Upstreams:       []upstream.Upstream{ups},
+			IsPrivateClient: true,
+		})
 		require.NoError(t, err)
 
 		require.NotNil(t, resp)

@@ -40,7 +40,7 @@ func TestProxy_PerformDNS64_noWrapperReuse(t *testing.T) {
 	origResp := (&dns.Msg{}).SetReply(origReq)
 
 	ctx := testutil.ContextWithTimeout(t, testTimeout)
-	u, wrappedDNS64 := p.performDNS64(ctx, origReq, origResp, upstreams)
+	u, wrappedDNS64 := p.performDNS64(ctx, origReq, origResp, upstreams, false)
 	require.NotNil(t, u)
 	require.Len(t, wrappedDNS64, len(upstreams))
 	require.Contains(t, wrappedDNS64, u)

@@ -277,12 +277,14 @@ func (p *Proxy) synthRR(rr dns.RR, soaTTL uint32) (result dns.RR) {
 
 // performDNS64 receives unwrapped upstreams, wraps them itself and returns
 // both the resolver and the wrapped upstreams, or nil, nil, if DNS64 was not
-// applied.  If origResp is not nil, origReq must also not be nil.
+// applied.  isPrivateClient defines whether the client making the request is
+// considered private.  If origResp is not nil, origReq must also not be nil.
 func (p *Proxy) performDNS64(
 	ctx context.Context,
 	origReq *dns.Msg,
 	origResp *dns.Msg,
 	upstreams []upstream.Upstream,
+	isPrivateClient bool,
 ) (u upstream.Upstream, wrapped []upstream.Upstream) {
 	if origResp == nil {
 		return nil, nil
@@ -298,7 +300,7 @@ func (p *Proxy) performDNS64(
 
 	wrapped = upstreamsWithStats(upstreams)
 
-	dns64Resp, u, err := p.exchangeUpstreams(ctx, dns64Req, wrapped)
+	dns64Resp, u, err := p.exchangeUpstreams(ctx, dns64Req, wrapped, isPrivateClient)
 	if err != nil {
 		p.logger.ErrorContext(ctx, "dns64 request failed", slogutil.KeyError, err)
 

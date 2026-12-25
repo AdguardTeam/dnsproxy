@@ -6,12 +6,22 @@ import (
 	"time"
 
 	"github.com/AdguardTeam/golibs/logutil/slogutil"
+	"github.com/AdguardTeam/golibs/netutil"
 	"github.com/stretchr/testify/assert"
 )
 
+// testPrivateSubnets defines a set of private subnets for tests.
+//
+// TODO(m.kazantsev):  Consider merging this with the similar definition in
+// fastest_test.go when the tests are refactored.
+var testPrivateSubnets = netutil.SubnetSetFunc(netutil.IsLocallyServed)
+
 // TODO(m.kazantsev):  Find a way to move to cache_test.go.
 func TestFastestAddr_CacheAdd(t *testing.T) {
-	f := New(&Config{Logger: slogutil.NewDiscardLogger()})
+	f := New(&Config{
+		Logger:         slogutil.NewDiscardLogger(),
+		PrivateSubnets: testPrivateSubnets,
+	})
 	ent := cacheEntry{
 		status:      0,
 		latencyMsec: 111,
@@ -25,7 +35,10 @@ func TestFastestAddr_CacheAdd(t *testing.T) {
 }
 
 func TestFastestAddr_CacheAdd_timeout(t *testing.T) {
-	f := New(&Config{Logger: slogutil.NewDiscardLogger()})
+	f := New(&Config{
+		Logger:         slogutil.NewDiscardLogger(),
+		PrivateSubnets: testPrivateSubnets,
+	})
 	ent := cacheEntry{
 		status:      0,
 		latencyMsec: 111,
@@ -45,7 +58,10 @@ func TestFastestAddr_CacheAdd_timeout(t *testing.T) {
 }
 
 func TestFastestAddr_CacheAdd_successfulOverwrite(t *testing.T) {
-	f := New(&Config{Logger: slogutil.NewDiscardLogger()})
+	f := New(&Config{
+		Logger:         slogutil.NewDiscardLogger(),
+		PrivateSubnets: testPrivateSubnets,
+	})
 
 	ip := netip.MustParseAddr("1.1.1.1")
 	f.cacheAddFailure(ip)
@@ -66,7 +82,10 @@ func TestFastestAddr_CacheAdd_successfulOverwrite(t *testing.T) {
 }
 
 func TestFastestAddr_CacheAdd_failureNoOverwrite(t *testing.T) {
-	f := New(&Config{Logger: slogutil.NewDiscardLogger()})
+	f := New(&Config{
+		Logger:         slogutil.NewDiscardLogger(),
+		PrivateSubnets: testPrivateSubnets,
+	})
 
 	ip := netip.MustParseAddr("1.1.1.1")
 	f.cacheAddSuccessful(ip, 11)

@@ -140,7 +140,18 @@ func TestUpstream_dnsOverTLS_poolReconnect(t *testing.T) {
 	assert.True(t, lastState.DidResume)
 }
 
-func TestUpstream_dnsOverTLS_poolDeadline(t *testing.T) {
+type deadlineRecordingConn struct {
+	net.Conn
+	deadline time.Time
+}
+
+func (c *deadlineRecordingConn) SetDeadline(d time.Time) error {
+	c.deadline = d
+
+	return c.Conn.SetDeadline(d)
+}
+
+func TestDoT_poolDeadline(t *testing.T) {
 	srv := startDoTServer(t, func(w dns.ResponseWriter, req *dns.Msg) {
 		require.NoError(testutil.PanicT{}, w.WriteMsg(respondToTestMessage(req)))
 	})
@@ -201,14 +212,16 @@ func TestUpstream_dnsOverTLS_poolDeadline(t *testing.T) {
 	require.NoError(t, err)
 	requireResponse(t, req, response)
 
-	// Set connection's deadLine to the past and try to reuse it.
-	err = usedConn.SetDeadline(time.Now().Add(-10 * time.Hour))
+	// With zero timeout, the exchange must clear even an expired deadline.
+	c := &deadlineRecordingConn{Conn: usedConn}
+	testutil.CleanupAndRequireSuccess(t, c.Close)
+	err = c.SetDeadline(time.Now().Add(-time.Second))
 	require.NoError(t, err)
 
-	// Connection with expired deadLine can't be used.
-	response, err = p.exchangeWithConn(ctx, usedConn, req)
-	require.Error(t, err)
-	require.Nil(t, response)
+	response, err = p.exchangeWithConn(ctx, c, req)
+	assert.Zero(t, c.deadline)
+	require.NoError(t, err)
+	requireResponse(t, req, response)
 }
 
 // testDoTServer is a test DNS-over-TLS server that can be used in unit-tests.

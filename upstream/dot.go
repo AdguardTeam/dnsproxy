@@ -223,12 +223,15 @@ func (p *dnsOverTLS) exchangeWithConn(
 
 	dnsConn := dns.Conn{Conn: conn}
 
+	// Clear the dial or pool deadline when the exchange timeout is disabled.
+	var deadline time.Time
 	if p.timeout > 0 {
-		deadline := time.Now().Add(p.timeout)
-		err = dnsConn.SetDeadline(deadline)
-		if err != nil {
-			return nil, fmt.Errorf("setting connection deadline: %w", err)
-		}
+		deadline = time.Now().Add(p.timeout)
+	}
+
+	err = dnsConn.SetDeadline(deadline)
+	if err != nil {
+		return nil, fmt.Errorf("setting connection deadline: %w", err)
 	}
 
 	traceExchange(ctx, req, conn.RemoteAddr(), "tls")

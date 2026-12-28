@@ -811,7 +811,7 @@ func (p *Proxy) replyFromUpstream(ctx context.Context, d *DNSContext) (ok bool, 
 	if len(upstreams) == 0 {
 		d.Res = p.messages.NewMsgNXDOMAIN(req)
 
-		return false, fmt.Errorf("selecting upstream: %w", upstream.ErrNoUpstreams)
+		return false, fmt.Errorf("selecting upstream: %w for %q", upstream.ErrNoUpstreams, req.Question[0].Name)
 	}
 
 	// TODO(f.setrakov): Consider putting tracer in context unconditionally.

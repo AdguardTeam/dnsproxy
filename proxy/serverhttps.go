@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -97,7 +98,9 @@ func (p *Proxy) initHTTPSListeners(ctx context.Context) (err error) {
 	mux := http.NewServeMux()
 	p.routeDoH(mux)
 
+	maxHeaderBytes := int(cmp.Or(httpConf.MaxHeaderBytes, DefaultMaxHeaderBytes))
 	p.httpsServer = &http.Server{
+		MaxHeaderBytes:    maxHeaderBytes,
 		Handler:           mux,
 		ReadTimeout:       httpConf.ReadTimeout,
 		ReadHeaderTimeout: httpConf.ReadTimeout,
@@ -106,7 +109,8 @@ func (p *Proxy) initHTTPSListeners(ctx context.Context) (err error) {
 
 	if httpConf.HTTP3Enabled {
 		p.h3Server = &http3.Server{
-			Handler: mux,
+			MaxHeaderBytes: maxHeaderBytes,
+			Handler:        mux,
 		}
 	}
 

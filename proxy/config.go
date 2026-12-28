@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/netip"
 	"net/url"
@@ -29,6 +30,9 @@ const (
 	// DefaultOptimisticAnswerTTL is default value for
 	// [Config.CacheOptimisticAnswerTTL].
 	DefaultOptimisticAnswerTTL = 30 * time.Second
+
+	// DefaultMaxHeaderBytes is default value for [HTTPConfig.MaxHeaderBytes].
+	DefaultMaxHeaderBytes = 16 * datasize.KB
 )
 
 // Config contains all the fields necessary for proxy configuration.
@@ -257,6 +261,13 @@ type HTTPConfig struct {
 	// ignored if ListenAddresses is empty.
 	Routes []string
 
+	// MaxHeaderBytes is the maximum header size for DoH in bytes.  Default
+	// value is [DefaultMaxHeaderBytes].
+	//
+	// NOTE: This parameter does not cover external servers that use
+	// [Proxy.ServeHTTP] as a handler.
+	MaxHeaderBytes datasize.ByteSize
+
 	// ReadTimeout is the maximum duration before timing out reads of the
 	// request.  A zero or negative value means there will be no timeout.  It is
 	// ignored if ListenAddresses is empty.
@@ -273,6 +284,29 @@ type HTTPConfig struct {
 
 	// InsecureEnabled specifies if unencrypted DoH requests are allowed.
 	InsecureEnabled bool
+}
+
+// type check
+var _ validate.Interface = (*HTTPConfig)(nil)
+
+// Validate implements the [validate.Interface] for *HTTPConfig.
+func (c *HTTPConfig) Validate() (err error) {
+	if c == nil {
+		return nil
+	}
+
+	err = validate.LessThan("HTTPConfig.MaxHeaderBytes", c.MaxHeaderBytes, math.MaxInt)
+	if err != nil {
+		// Don't wrap the error because it's informative enough as is.
+		return err
+	}
+
+	if c.Userinfo != nil {
+		// Don't wrap the error because it's informative enough as is.
+		return validate.NotEmptySlice("HTTPConfig.ListenAddresses", c.ListenAddresses)
+	}
+
+	return nil
 }
 
 // type check
@@ -314,11 +348,7 @@ func (c *Config) Validate() (err error) {
 		return fmt.Errorf("upstream mode: %w: %q", errors.ErrBadEnumValue, c.UpstreamMode)
 	}
 
-	if c.HTTPConfig != nil && c.HTTPConfig.Userinfo != nil {
-		return validate.NotEmptySlice("HTTPConfig.ListenAddresses", c.HTTPConfig.ListenAddresses)
-	}
-
-	return nil
+	return c.HTTPConfig.Validate()
 }
 
 // logConfigInfo logs proxy configuration information.
